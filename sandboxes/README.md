@@ -35,12 +35,7 @@ container does. The dispatcher gives a work secret only to a request that
 carries the token or the nonce. When the worker exits, the dispatcher deletes
 the sandbox if the session is over and suspends it otherwise.
 
-The recipe has been run end to end on a GKE Standard cluster with the Agent
-Sandbox add-on, against an API server reached through a custom base URL: a
-session was handed to a sandbox pod, the worker started with no environment
-key, ran the tool call and finished the turn, and the sandbox was deleted
-when the session ended. The same objects have run the same way under upstream
-controller v1.0.1, on EKS and on a kind cluster with gVisor
+The chart supports GKE, EKS and other clusters with gVisor
 ([Known gaps](kubernetes/README.md#known-gaps)).
 
 ## Layout
