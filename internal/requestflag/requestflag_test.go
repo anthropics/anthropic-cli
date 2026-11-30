@@ -425,6 +425,53 @@ func TestFlagSet(t *testing.T) {
 		assert.True(t, sliceFlag.IsSet())
 	})
 
+	t.Run("Set nullable slice flag", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tt := range []struct {
+			flag cli.Flag
+			args []string
+			want string
+		}{
+			{&Flag[[]string]{Nullable: true}, []string{"a", "b"}, `["a","b"]`},
+			{&Flag[[]string]{Nullable: true}, []string{"[a, b]"}, `["a","b"]`},
+			{&Flag[[]string]{Nullable: true}, []string{"[a]", "b", "[c]"}, `["a","b","c"]`},
+			{&Flag[[]string]{Nullable: true}, []string{"null"}, `null`},
+			{&Flag[[]string]{Nullable: true}, []string{"[]"}, `[]`},
+			{&Flag[[]string]{Nullable: true}, []string{"a", "null"}, `null`},
+			{&Flag[[]string]{Nullable: true}, []string{"a", "[]"}, `[]`},
+			{&Flag[[]string]{Nullable: true}, []string{"null", "a"}, `["a"]`},
+			{&Flag[[]map[string]any]{Nullable: true}, []string{"{k: a}", "{k: b}"}, `[{"k":"a"},{"k":"b"}]`},
+			{&Flag[[]map[string]any]{Nullable: true}, []string{`[{"k": "a"}, {"k": "b"}]`}, `[{"k":"a"},{"k":"b"}]`},
+			{&Flag[[]map[string]any]{Nullable: true}, []string{"null"}, `null`},
+			{&Flag[[]any]{Nullable: true}, []string{"{k: a}", "b"}, `[{"k":"a"},"b"]`},
+			{&Flag[[]any]{Nullable: true}, []string{`["1", 2, null]`}, `["1",2,null]`},
+		} {
+			for _, arg := range tt.args {
+				assert.NoError(t, tt.flag.Set("slice-flag", arg))
+			}
+
+			result, err := json.Marshal(tt.flag.Get())
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, string(result), "%v", tt.args)
+			assert.True(t, tt.flag.IsSet())
+		}
+
+		for _, arg := range []string{"a", "[a]"} {
+			assert.Error(t, (&Flag[[]map[string]any]{Nullable: true}).Set("slice-flag", arg), arg)
+		}
+	})
+
+	t.Run("Set nullable slice flag after an inner flag", func(t *testing.T) {
+		t.Parallel()
+
+		sliceFlag := &Flag[[]map[string]any]{Name: "slice-flag", Nullable: true}
+		assert.NoError(t, sliceFlag.PreParse())
+		sliceFlag.SetInnerField("k", "a")
+		assert.NoError(t, sliceFlag.Set("slice-flag", "{k: b}"))
+		assert.Equal(t, []map[string]any{{"k": "a"}, {"k": "b"}}, sliceFlag.Get())
+	})
+
 	t.Run("Set slice flag with a nonempty default", func(t *testing.T) {
 		t.Parallel()
 
@@ -859,30 +906,13 @@ func TestHelpEntry(t *testing.T) {
 }
 
 // TestInnerFlagDispatchOnUntypedFlag pins inner-flag behavior for `Flag[any]`,
-// which is the codegen output for nullable complex schemas (`anyOf: [T, null]`
-// or `{nullable: true}`). The untyped-nil zero value carries no reflect.Kind,
+// the codegen output for a union. The untyped-nil zero value carries no reflect.Kind,
 // so SetInnerField has nowhere to dispatch the assignment — without explicit
 // help the inner-field value silently drops.
 func TestInnerFlagDispatchOnUntypedFlag(t *testing.T) {
 	t.Parallel()
 
-	t.Run("nullable array of objects appends element from inner flag", func(t *testing.T) {
-		t.Parallel()
-		outer := &Flag[any]{Name: "mcp-server"}
-		assert.NoError(t, outer.PreParse())
-
-		nameFlag := &InnerFlag[string]{
-			Name: "mcp-server.name", InnerField: "name",
-			OuterFlag: outer, OuterIsArrayOfObjects: true,
-		}
-		assert.NoError(t, nameFlag.Set("mcp-server.name", "first"))
-
-		body, err := json.Marshal(map[string]any{"foo": outer.Get()})
-		assert.NoError(t, err)
-		assert.JSONEq(t, `{"foo":[{"name":"first"}]}`, string(body))
-	})
-
-	t.Run("nullable object sets field from inner flag", func(t *testing.T) {
+	t.Run("object sets field from inner flag", func(t *testing.T) {
 		t.Parallel()
 		outer := &Flag[any]{Name: "metadata"}
 		assert.NoError(t, outer.PreParse())
@@ -896,35 +926,14 @@ func TestInnerFlagDispatchOnUntypedFlag(t *testing.T) {
 		assert.NoError(t, err)
 		assert.JSONEq(t, `{"foo":{"key":"value"}}`, string(body))
 	})
-
-	t.Run("multiple inner flags merge into the trailing element", func(t *testing.T) {
-		t.Parallel()
-		outer := &Flag[any]{Name: "mcp-server"}
-		assert.NoError(t, outer.PreParse())
-
-		nameFlag := &InnerFlag[string]{
-			Name: "mcp-server.name", InnerField: "name",
-			OuterFlag: outer, OuterIsArrayOfObjects: true,
-		}
-		urlFlag := &InnerFlag[string]{
-			Name: "mcp-server.url", InnerField: "url",
-			OuterFlag: outer, OuterIsArrayOfObjects: true,
-		}
-		assert.NoError(t, nameFlag.Set("mcp-server.name", "first"))
-		assert.NoError(t, urlFlag.Set("mcp-server.url", "https://example.com"))
-
-		body, err := json.Marshal(map[string]any{"foo": outer.Get()})
-		assert.NoError(t, err)
-		assert.JSONEq(t, `{"foo":[{"name":"first","url":"https://example.com"}]}`, string(body))
-	})
 }
 
 // TestInnerFlagDispatchOnUntypedSliceOuter pins inner-flag behavior for
-// `Flag[[]any]`, the codegen output for a non-nullable array of a union
-// whose variants disagree on type (e.g. an object variant plus a string
-// variant). The `any` element type must accumulate inner fields into a
-// trailing map element the same way `[]map[string]any` does — the value must
-// never be dropped while the flag is still reported as set.
+// `Flag[[]any]`, the codegen output for an array of a union whose variants
+// disagree on type (e.g. an object variant plus a string variant). The `any`
+// element type must accumulate inner fields into a trailing map element the
+// same way `[]map[string]any` does — the value must never be dropped while
+// the flag is still reported as set.
 func TestInnerFlagDispatchOnUntypedSliceOuter(t *testing.T) {
 	t.Parallel()
 
