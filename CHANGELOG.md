@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.14.1](https://github.com/anthropics/anthropic-cli/compare/v2.14.0...v2.14.1) (2026-11-30)
+
+### Bug Fixes
+
+* **cli:** send every value when a flag for a nullable list is repeated
+
+  `--tool`, `--skill` and `--mcp-server` of `beta:agents update`, and `--vault-id` and `--resource` of `beta:deployments update`, sent only the last value. Each still accepts a whole list in one value, `null` or `[]`. On the four that take objects, a value that isn't an object or a list of objects, such as `--tool @file.json`, is now a usage error. It was sent as a string.
+
+* **cli:** write streamed output as it arrives when stdout is not a terminal
+
+  If the program reading a streaming or paginated command's output has already exited, the command now exits with status 0 however short that output is. Before, less than a screenful of output got the command killed by SIGPIPE, which can still happen with `--format yaml`.
+
+
+### Chores
+
+* bump go sdk to v2.16.0
+* **docs:** clarify which speed needs the fast mode beta header
+
 ## [2.14.0](https://github.com/anthropics/anthropic-cli/compare/v2.13.0...v2.14.0) (2026-11-24)
 
 ### Features
