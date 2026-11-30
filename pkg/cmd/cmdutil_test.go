@@ -19,7 +19,7 @@ import (
 
 func TestStreamOutput(t *testing.T) {
 	t.Setenv("PAGER", "cat")
-	err := streamOutput("stream test", func(w *os.File) error {
+	err := streamOutput("stream test", os.Stdout, func(w *os.File) error {
 		_, writeErr := w.WriteString("Hello world\n")
 		return writeErr
 	})
@@ -711,6 +711,52 @@ func TestShowJSONIterator(t *testing.T) {
 		captured := captureShowJSONIterator(t, iter, "raw", "", 2)
 		assert.Equal(t, `{"id":"abc"}`+"\n"+`{"id":"def"}`+"\n", captured)
 	})
+
+	writtenBeforeEachNext := []struct {
+		name           string
+		itemsToDisplay int64
+		want           []string
+	}{
+		{"PipedItemsAreWrittenAsTheyArrive", -1, []string{"", "1\n", "1\n2\n", "1\n2\n3\n"}},
+		{"NoItemIsAwaitedPastTheLimit", 2, []string{"", "1\n"}},
+	}
+	for _, test := range writtenBeforeEachNext {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			stdout, err := os.CreateTemp(t.TempDir(), "out")
+			require.NoError(t, err)
+			defer stdout.Close()
+			var got []string
+			iter := &watchedIterator[int]{
+				sliceIterator: sliceIterator[int]{items: []int{1, 2, 3}},
+				beforeNext: func() {
+					written, err := os.ReadFile(stdout.Name())
+					require.NoError(t, err)
+					got = append(got, string(written))
+				},
+			}
+
+			err = ShowJSONIterator(iter, test.itemsToDisplay, ShowJSONOpts{Format: "raw", Stdout: stdout})
+
+			require.NoError(t, err)
+			assert.Equal(t, test.want, got)
+		})
+	}
+
+	t.Run("ReaderThatHasLeftIsNotAnError", func(t *testing.T) {
+		t.Parallel()
+
+		r, w, err := os.Pipe()
+		require.NoError(t, err)
+		defer w.Close()
+		require.NoError(t, r.Close())
+		iter := &sliceIterator[int]{items: []int{1}}
+
+		err = ShowJSONIterator(iter, -1, ShowJSONOpts{Format: "raw", Stdout: w})
+
+		require.NoError(t, err)
+	})
 }
 
 func TestExploreFallback(t *testing.T) {
@@ -816,6 +862,17 @@ func (it *sliceIterator[T]) Err() error {
 }
 
 var _ jsonview.Iterator[any] = (*sliceIterator[any])(nil)
+
+// watchedIterator calls beforeNext whenever its next item is asked for, which is where a live stream would block.
+type watchedIterator[T any] struct {
+	sliceIterator[T]
+	beforeNext func()
+}
+
+func (it *watchedIterator[T]) Next() bool {
+	it.beforeNext()
+	return it.sliceIterator.Next()
+}
 
 // captureShowJSONIterator runs ShowJSONIterator and captures the output written to a file.
 func captureShowJSONIterator[T any](t *testing.T, iter jsonview.Iterator[T], format, transform string, itemsToDisplay int64) string {

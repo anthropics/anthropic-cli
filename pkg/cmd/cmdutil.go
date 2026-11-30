@@ -428,10 +428,10 @@ func isTerminal(w io.Writer) bool {
 	}
 }
 
-func streamOutput(label string, generateOutput func(w *os.File) error) error {
+func streamOutput(label string, stdout *os.File, generateOutput func(w *os.File) error) error {
 	// For non-tty output (probably a pipe), write directly to stdout
-	if !isTerminal(os.Stdout) {
-		return streamToStdout(generateOutput)
+	if !isTerminal(stdout) {
+		return streamToStdout(stdout, generateOutput)
 	}
 
 	// When streaming output on Unix-like systems, there's a special trick involving creating two socket pairs
@@ -489,9 +489,9 @@ func streamToPagerWithPipe(label string, generateOutput func(w *os.File) error) 
 	return waitErr
 }
 
-func streamToStdout(generateOutput func(w *os.File) error) error {
+func streamToStdout(stdout *os.File, generateOutput func(w *os.File) error) error {
 	signal.Ignore(syscall.SIGPIPE)
-	err := generateOutput(os.Stdout)
+	err := generateOutput(stdout)
 	if err != nil && strings.Contains(err.Error(), "broken pipe") {
 		return nil
 	}
@@ -795,8 +795,9 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		itemsToDisplay -= 1
 		numberOfNewlines += countTerminalLines(json, terminalWidth)
 
-		// If the output won't fit in the terminal window, stream it to a pager
-		if numberOfNewlines >= terminalHeight-3 {
+		// If the output won't fit in the terminal window, stream it to a pager. Other output has no window to fill, so
+		// it streams from the first item, and the reader of a slow stream gets each item as it arrives.
+		if !isTerminal(opts.Stdout) || numberOfNewlines >= terminalHeight-3 {
 			usePager = true
 			break
 		}
@@ -811,7 +812,7 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		return iter.Err()
 	}
 
-	return streamOutput(opts.Title, func(pager *os.File) error {
+	return streamOutput(opts.Title, opts.Stdout, func(pager *os.File) error {
 		_, err := pager.Write(output)
 		if err != nil {
 			return err
@@ -821,10 +822,7 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		pagerOpts.Stdout = pager
 		pagerOpts.pagerTerminal = opts.Stdout
 
-		for iter.Next() {
-			if itemsToDisplay == 0 {
-				break
-			}
+		for itemsToDisplay != 0 && iter.Next() {
 			obj, err := itemJSON(iter.Current())
 			if err != nil {
 				return err
