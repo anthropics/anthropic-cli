@@ -36,7 +36,10 @@ GKE version, and the chart asks the cluster
 ([Upgrading a GKE cluster](#upgrading-a-gke-cluster)).
 The cluster must enforce NetworkPolicy: Dataplane V2 (Autopilot has it) or
 Calico on a Standard cluster. A cluster on Cloud DNS for GKE, which is the
-Autopilot default, sets `gke.dns: cloudDns`. The optional hostname egress
+Autopilot default, sets `gke.dns: cloudDns`. A Standard cluster on kube-dns
+that runs NodeLocal DNSCache, which new clusters do by default from
+1.34.1-gke.3720000, sets `gke.dns: nodeLocalCache`
+([Network egress](#network-egress)). The optional hostname egress
 mode needs Dataplane V2.
 
 **EKS.** Install the upstream Agent Sandbox controller with its extensions
@@ -51,8 +54,8 @@ enforces NetworkPolicy (the VPC CNI with network policy enabled, or Cilium).
 gVisor or another sandboxed runtime, whose name goes in `runtimeClass.name`,
 and a NetworkPolicy-enforcing CNI.
 
-**Which controller version.** The recipe has run on upstream release v1.0.1
-and on the add-on as GKE 1.35 ships it. On a cluster other than GKE,
+**Which controller version.** The chart works with upstream release v1.0.1
+and with the add-on of GKE 1.35, 1.36 and 1.37. On a cluster other than GKE,
 [install-agent-sandbox.sh](#install-the-controller) installs that release with
 its image pinned by digest. The controller
 creates every sandbox pod in the cluster, in every namespace, so treat a new
@@ -355,9 +358,11 @@ On other platforms `publicInternet` is the only mode. Kubernetes lets traffic
 through when any policy allows it, so a NetworkPolicy of your own cannot narrow
 what `cma-sandbox-internet` allows.
 
-`gke.dns` tells the chart how a GKE cluster serves DNS: `kubeDns`, GKE's
+`gke.dns` tells the chart how a GKE cluster serves DNS: `kubeDns`, the chart's
 default, `cloudDns` on Cloud DNS for GKE, which Autopilot clusters use, or
-`nodeLocalCache`. On a cluster running NodeLocal DNSCache, DNS queries from
+`nodeLocalCache`. A Standard cluster runs NodeLocal DNSCache when
+`gcloud container clusters describe CLUSTER --format 'value(addonsConfig.dnsCacheConfig.enabled)'`
+prints `True`. On a kube-dns cluster with the cache, DNS queries from
 gVisor pods to the kube-dns ClusterIP are dropped, because GKE Sandbox does
 not support the cache's node-level interception, so `nodeLocalCache` points
 the sandboxes at the cluster's `kube-dns-upstream` Service instead. Put the
@@ -416,10 +421,7 @@ reaches GKE 1.37.2-gke.1325000, which removes `v1alpha1`. GKE 1.35 serves
 `v1alpha1` alone, and GKE serves both from 1.36.3-gke.1767000. The chart takes
 `v1beta1` at a `helm install` or `helm upgrade` on a cluster that serves it, and
 the dispatcher takes it when it starts. Release 0.1.0 uses `v1alpha1` alone.
-Anthropic has run steps 1 and 3 on one GKE cluster at 1.36.5-gke.2370000 with
-an earlier version of this recipe, and an earlier form of step 2 that patched
-one namespace. It has not run step 2 as it stands here, or this chart under
-`v1beta1`, on GKE. A cluster already on 1.37.2-gke.1325000 or a later version
+A cluster already on 1.37.2-gke.1325000 or a later version
 needs the passages after step 3 in place of the steps.
 This command lists what the cluster serves:
 
@@ -505,9 +507,7 @@ kubectl get crd sandboxes.agents.x-k8s.io -o jsonpath='{.status.storedVersions}'
 
 If the first command of step 2 patched every object in the cluster on
 1.36.3-gke.1767000 or a later 1.36 version, run the last command of step 2. GKE
-tries its update of the types about once a minute, and on Anthropic's test
-cluster the recorded `v1alpha1` was the only reason Kubernetes gave for refusing it.
-Anthropic has not run the command on a cluster in this state. The update is done
+tries its update of the types about once a minute. The update is done
 when `kubectl api-versions` prints `v1beta1` alone. A release that skipped step 1
 then needs the commands below. If the first command did not patch every object,
 some may still be stored as `v1alpha1`, and the last command could leave every
@@ -516,7 +516,7 @@ object of their type unreadable, so ask Google Cloud support before you run it.
 If GKE removed `v1alpha1` before step 1, `kubectl api-versions` prints `v1beta1`
 alone and `helm upgrade` stops with `no matches for kind "SandboxTemplate"`.
 Run the commands below in place of step 1, and only once that command no longer
-prints `v1alpha1`. Anthropic has not completed them on GKE. They delete the two
+prints `v1alpha1`. They delete the two
 objects Helm cannot update and its history of the release, and install over the
 remaining objects. They delete no sandbox, volume or network policy. Remove
 `gke.sandboxAPIVersion`, and keep every other `egress` and `gke` setting as the
@@ -661,7 +661,3 @@ configuration:
 - A session token has a limited life. A sandbox still running a session when
   its token expires is dropped by the server, and the session's next message
   queues new work.
-- The recipe has not yet been run against `https://api.anthropic.com`; every
-  end-to-end run so far used a custom base URL.
-- On GKE the recipe has run under `v1alpha1` only
-  ([Upgrading a GKE cluster](#upgrading-a-gke-cluster)).

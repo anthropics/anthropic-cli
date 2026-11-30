@@ -102,6 +102,10 @@ type Flag[
 	// input. Values keyed by any alias are translated to the canonical API name before being sent.
 	DataAliases []string
 
+	// Nullable, when true, lets a repeatable flag also take a whole YAML array, whose items are appended, or `null`
+	// or `[]`, which replace the items given so far.
+	Nullable bool
+
 	// unexported fields for internal use
 	count      int       // number of times the flag has been set
 	hasBeenSet bool      // whether the flag has been set from env or file
@@ -387,8 +391,9 @@ func (f *Flag[T]) Set(name string, val string) error {
 	f.count++
 
 	// If this is the first time setting a slice type, reset it to empty
-	// to avoid appending to the default value
-	if f.count == 1 && f.value != nil {
+	// to avoid appending to the default value. A nullable array keeps what
+	// its inner flags have set.
+	if f.count == 1 && f.value != nil && !(f.Nullable && f.hasBeenSet) {
 		typ := reflect.TypeOf(f.Default)
 		if typ != nil && typ.Kind() == reflect.Slice {
 			// Create a new empty slice of the same type and set it
@@ -397,7 +402,11 @@ func (f *Flag[T]) Set(name string, val string) error {
 		}
 	}
 
-	if err := f.value.Set(val); err != nil {
+	set := f.value.Set
+	if f.Nullable {
+		set = f.value.(*cliValue[T]).setArrayOrItem
+	}
+	if err := set(val); err != nil {
 		return err
 	}
 
@@ -840,6 +849,19 @@ func (c *cliValue[T]) Set(value string) error {
 	return nil
 }
 
+func (c *cliValue[T]) setArrayOrItem(value string) error {
+	var array T
+	if err := yaml.Unmarshal([]byte(value), &array); err != nil {
+		return c.Set(value)
+	}
+	items := reflect.ValueOf(array)
+	if items.Len() > 0 {
+		items = reflect.AppendSlice(reflect.ValueOf(c.value), items)
+	}
+	c.value = items.Interface().(T)
+	return nil
+}
+
 func (c *cliValue[T]) Get() any {
 	return c.value
 }
@@ -972,12 +994,11 @@ type SettableInnerField interface {
 }
 
 // InnerFieldSeeder lets an InnerFlag prepare its outer flag's underlying value
-// before dispatching SetInnerField. This is only meaningful for Flag[any] —
-// the codegen output for nullable complex schemas — whose untyped-nil zero
-// value would otherwise have no reflect.Kind for the inner-field switch to
-// dispatch on.
+// before dispatching SetInnerField. This is only meaningful for Flag[any],
+// whose untyped-nil zero value would otherwise have no reflect.Kind for the
+// inner-field switch to dispatch on.
 type InnerFieldSeeder interface {
-	SeedInnerCollection(isArrayOfObjects bool)
+	SeedInnerCollection()
 }
 
 func (f *Flag[T]) SetInnerField(field string, val any) {
@@ -994,11 +1015,11 @@ func (f *Flag[T]) SetInnerField(field string, val any) {
 }
 
 // SeedInnerCollection initializes a Flag[any]'s underlying value as an empty
-// map[string]any or []map[string]any so subsequent SetInnerField calls have a
-// dispatchable reflect.Kind. For typed Flag[T] this is a no-op: the type
-// assertion fails and the existing reflect.Kind on the typed-nil zero value
-// already routes correctly.
-func (f *Flag[T]) SeedInnerCollection(isArrayOfObjects bool) {
+// map[string]any so subsequent SetInnerField calls have a dispatchable
+// reflect.Kind. For typed Flag[T] this is a no-op: the type assertion fails
+// and the existing reflect.Kind on the typed-nil zero value already routes
+// correctly.
+func (f *Flag[T]) SeedInnerCollection() {
 	if f.value == nil {
 		f.value = &cliValue[T]{}
 	}
@@ -1007,12 +1028,6 @@ func (f *Flag[T]) SeedInnerCollection(isArrayOfObjects bool) {
 		return
 	}
 	if reflect.ValueOf(cv.value).Kind() != reflect.Invalid {
-		return
-	}
-	if isArrayOfObjects {
-		if seed, ok := any([]map[string]any{}).(T); ok {
-			cv.value = seed
-		}
 		return
 	}
 	if seed, ok := any(map[string]any{}).(T); ok {

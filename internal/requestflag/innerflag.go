@@ -26,12 +26,6 @@ type InnerFlag[
 	OuterFlag   cli.Flag // The flag on which this inner flag will set values
 	InnerField  string   // The inner field which this flag will set
 	DataAliases []string // alternate names recognized in YAML values passed as the outer flag
-
-	// OuterIsArrayOfObjects tells an untyped outer flag (Flag[any], used for nullable
-	// complex schemas) to seed its underlying value as []map[string]any rather than
-	// map[string]any before SetInnerField runs. The hint is ignored for typed outer
-	// flags whose zero value already carries a dispatchable reflect.Kind.
-	OuterIsArrayOfObjects bool
 }
 
 // GetDataAliases returns the aliases recognized when parsing inner field keys from piped or flag YAML.
@@ -84,7 +78,7 @@ func (f *InnerFlag[T]) Set(name string, rawVal string) error {
 		}
 
 		if seeder, ok := f.OuterFlag.(InnerFieldSeeder); ok {
-			seeder.SeedInnerCollection(f.OuterIsArrayOfObjects)
+			seeder.SeedInnerCollection()
 		}
 
 		if settableInnerField, ok := f.OuterFlag.(SettableInnerField); ok {
