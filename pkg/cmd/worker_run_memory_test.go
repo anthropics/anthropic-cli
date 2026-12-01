@@ -136,9 +136,14 @@ func (s *workerRunSession) stream(w http.ResponseWriter, r *http.Request) {
 		}
 		data, _ := json.Marshal(map[string]any{
 			"type": "agent.tool_use", "id": call.id, "name": call.name,
-			"input": call.input, "processed_at": "2026-05-11T12:00:00Z",
+			"input": call.input, "evaluated_permission": "allow", "processed_at": "2026-05-11T12:00:00Z",
 		})
 		fmt.Fprintf(w, "event: agent.tool_use\ndata: %s\n\n", data)
+		idle, _ := json.Marshal(map[string]any{
+			"type": "session.status_idle", "id": "idle_" + call.id, "processed_at": "2026-05-11T12:00:00Z",
+			"stop_reason": map[string]any{"type": "requires_action", "event_ids": []string{call.id}},
+		})
+		fmt.Fprintf(w, "event: session.status_idle\ndata: %s\n\n", idle)
 		flusher.Flush()
 		for {
 			if _, ok := s.result(call.id); ok {
@@ -150,6 +155,8 @@ func (s *workerRunSession) stream(w http.ResponseWriter, r *http.Request) {
 			case <-time.After(2 * time.Millisecond):
 			}
 		}
+		fmt.Fprintf(w, "event: session.status_running\n"+
+			`data: {"type":"session.status_running","id":"running_%s","processed_at":"2026-05-11T12:00:00Z"}`+"\n\n", call.id)
 	}
 	_, _ = io.WriteString(w, "event: session.status_terminated\n"+
 		`data: {"type":"session.status_terminated","id":"evt_term","processed_at":"2026-05-11T12:00:00Z"}`+"\n\n")
