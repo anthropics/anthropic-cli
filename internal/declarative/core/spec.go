@@ -27,7 +27,7 @@ type KindSpec struct {
 	// VersionField is the response field holding the resource's version, if it
 	// has one, which references pin and updates echo back. Empty means the
 	// kind is unversioned. Drift is detected from Stamp and a fingerprint of the
-	// whole object, for versioned and unversioned kinds alike.
+	// object, for versioned and unversioned kinds alike.
 	VersionField string
 	// VersionIsInt renders the version as a number rather than a string when
 	// it is sent back to the API.
@@ -58,6 +58,8 @@ type KindSpec struct {
 	// dotted path into the body. Everything the reconciler needs to know about
 	// a field lives in its entry rather than being spread across parallel
 	// lists, so one line says everything about a field such as `description`.
+	// A new top-level response key with no entry is not drift unless the file
+	// sets it.
 	Fields Fields
 
 	// Build turns a parsed file into a request body. Required for every kind a
