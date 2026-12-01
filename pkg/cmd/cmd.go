@@ -1028,6 +1028,14 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:analytics:projects",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAnalyticsProjectsList,
+				},
+			},
+			{
 				Name:     "beta:organization:analytics:connectors",
 				Category: "API RESOURCE",
 				Suggest:  true,
