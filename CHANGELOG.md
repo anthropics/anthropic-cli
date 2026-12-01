@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.15.0](https://github.com/anthropics/anthropic-cli/compare/v2.14.1...v2.15.0) (2026-12-01)
+
+### Features
+
+* **api:** add support for Claude Managed Agents on Amazon Bedrock
+* **apply:** manage agents and memory stores on Amazon Bedrock
+
+  With `--bedrock-region` in use, `ant apply` creates, updates and archives agents and memory stores on Amazon Bedrock, from the same files as elsewhere. It stops at a skill, an environment, a vault or a deployment, which Amazon Bedrock doesn't have. An agent's `execution_identity` and a memory store's `backend` are sent only on create, and `ant apply` refuses a change to either.
+
+* **auth:** sign in to Amazon Bedrock with --bedrock-region
+
+  `--bedrock-region` (`ANTHROPIC_BEDROCK_REGION`) sends requests to Amazon Bedrock in that region, signed with the credentials the AWS default credential chain finds. If `AWS_BEARER_TOKEN_BEDROCK` is set, its value is sent as a bearer token and requests aren't signed. The `beta:bedrock:*` commands require the region, and with it `ant messages create` goes to Amazon Bedrock too. `ANTHROPIC_API_KEY`, an auth token, a profile named with `--profile`, federation, and Google Cloud, AWS and Foundry settings take precedence, and `ant auth status` shows which is in use. `--bedrock-base-url` (`ANTHROPIC_BEDROCK_BASE_URL`) sends requests to another URL.
+
+* **sessions:** add `ant beta:bedrock:sessions connect`
+
+  It attaches to a session on Amazon Bedrock, with the same flags and views as `ant beta:sessions connect`.
+
+
+### Chores
+
+* bump go sdk to v2.17.0
+
 ## [2.14.1](https://github.com/anthropics/anthropic-cli/compare/v2.14.0...v2.14.1) (2026-11-30)
 
 ### Bug Fixes
