@@ -76,6 +76,16 @@ func init() {
 				Aliases: []string{"r"},
 				Usage:   "If the result is a string, print it without JSON quotes. This can be useful for making output transforms talk to non-JSON-based systems.",
 			},
+			&cli.BoolWithInverseFlag{
+				Name:        "color",
+				Usage:       "Color the output, even when it is piped. --no-color turns color off",
+				HideDefault: true,
+				Action: func(context.Context, *cli.Command, bool) error {
+					// init chose the profile before the flags were parsed.
+					setLipGlossColorProfile()
+					return nil
+				},
+			},
 			&requestflag.Flag[string]{
 				Name:    "webhook-key",
 				Sources: cli.EnvVars("ANTHROPIC_WEBHOOK_SIGNING_KEY"),
@@ -1467,6 +1477,7 @@ func init() {
 		},
 		HideHelpCommand: true,
 	}
+	setLipGlossColorProfile()
 }
 
 func generateManpages(ctx context.Context, c *cli.Command) error {

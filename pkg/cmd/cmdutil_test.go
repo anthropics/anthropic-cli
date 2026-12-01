@@ -2,17 +2,20 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"github.com/urfave/cli/v3"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/jsonview"
 )
@@ -511,6 +514,26 @@ func setColorEnv(t *testing.T, env map[string]string) {
 	}
 }
 
+// parseColorFlags parses args, which must name "command", with a copy of the CLI's own --color flag, because a flag
+// that has been parsed can't be unset. Until the test ends, Command is a command tree that holds only that copy.
+func parseColorFlags(t *testing.T, args ...string) error {
+	t.Helper()
+
+	original := Command
+	t.Cleanup(func() { Command = original })
+	i := slices.IndexFunc(original.Flags, func(flag cli.Flag) bool { return flag.Names()[0] == "color" })
+	colorFlag := *original.Flags[i].(*cli.BoolWithInverseFlag)
+	Command = &cli.Command{
+		Writer: io.Discard,
+		Flags:  []cli.Flag{&colorFlag},
+		Commands: []*cli.Command{{
+			Name:   "command",
+			Action: func(context.Context, *cli.Command) error { return nil },
+		}},
+	}
+	return Command.Run(t.Context(), append([]string{"cli"}, args...))
+}
+
 func TestShouldUseColors(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -550,19 +573,72 @@ func TestShouldUseColors(t *testing.T) {
 	}
 }
 
+func TestColorFlagsOutrankAllButForceColor(t *testing.T) {
+	tests := []struct {
+		name        string
+		args        []string
+		env         map[string]string
+		onTerminal  bool
+		offTerminal bool
+	}{
+		{"Color", []string{"--color", "command"}, nil, true, true},
+		{"ColorAfterTheCommand", []string{"command", "--color"}, nil, true, true},
+		{"ColorWithNoColorVariable", []string{"--color", "command"}, map[string]string{"NO_COLOR": "1"}, true, true},
+		{"ColorWithForceColorZero", []string{"--color", "command"}, map[string]string{"FORCE_COLOR": "0"}, false, false},
+		{"ColorOnDumbTerminal", []string{"--color", "command"}, map[string]string{"TERM": "dumb"}, true, true},
+		{"NoColor", []string{"--no-color", "command"}, nil, false, false},
+		{"NoColorAfterTheCommand", []string{"command", "--no-color"}, nil, false, false},
+		{"NoColorWithForceColor", []string{"--no-color", "command"}, map[string]string{"FORCE_COLOR": "1"}, true, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			setColorEnv(t, test.env)
+			require.NoError(t, parseColorFlags(t, test.args...))
+
+			onTerminal := shouldUseColors(openTerminal(t))
+			offTerminal := shouldUseColors(io.Discard)
+
+			assert.Equal(t, test.onTerminal, onTerminal)
+			assert.Equal(t, test.offTerminal, offTerminal)
+		})
+	}
+}
+
+func TestColorAndNoColorTogetherAreAnError(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{"BeforeTheCommand", []string{"--color", "--no-color", "command"}},
+		{"AroundTheCommand", []string{"--no-color", "command", "--color"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			setColorEnv(t, nil)
+
+			err := parseColorFlags(t, test.args...)
+
+			assert.Error(t, err)
+		})
+	}
+}
+
 func TestFormatsFollowTheColorDecision(t *testing.T) {
 	res := gjson.Parse(`{"a":"b"}`)
 	tests := []struct {
 		name       string
+		args       []string
 		env        map[string]string
 		onTerminal bool
 		wantColor  bool
 	}{
-		{"OnATerminal", nil, true, true},
-		{"OnATerminalWithNoColor", map[string]string{"NO_COLOR": "1"}, true, false},
-		{"OnATerminalWithClicolorZero", map[string]string{"CLICOLOR": "0"}, true, true},
-		{"PipedWithForceColor", map[string]string{"FORCE_COLOR": "1"}, false, true},
-		{"PipedWithClicolorForce", map[string]string{"CLICOLOR_FORCE": "1"}, false, false},
+		{"OnATerminal", []string{"command"}, nil, true, true},
+		{"OnATerminalWithNoColor", []string{"command"}, map[string]string{"NO_COLOR": "1"}, true, false},
+		{"OnATerminalWithClicolorZero", []string{"command"}, map[string]string{"CLICOLOR": "0"}, true, true},
+		{"OnATerminalWithNoColorFlag", []string{"--no-color", "command"}, nil, true, false},
+		{"PipedWithForceColor", []string{"command"}, map[string]string{"FORCE_COLOR": "1"}, false, true},
+		{"PipedWithClicolorForce", []string{"command"}, map[string]string{"CLICOLOR_FORCE": "1"}, false, false},
+		{"PipedWithColorFlag", []string{"--color", "command"}, nil, false, true},
 	}
 	for _, format := range []string{"json", "jsonl", "pretty"} {
 		for _, test := range tests {
@@ -574,6 +650,7 @@ func TestFormatsFollowTheColorDecision(t *testing.T) {
 					t.Skip("the test's own stdout is a terminal")
 				}
 				setLipGlossColorProfile()
+				require.NoError(t, parseColorFlags(t, test.args...))
 
 				formatted, err := formatJSON(res, ShowJSONOpts{Format: format, Stdout: os.Stdout})
 
@@ -587,17 +664,21 @@ func TestFormatsFollowTheColorDecision(t *testing.T) {
 func TestPagedItemsFollowTheColorDecision(t *testing.T) {
 	tests := []struct {
 		name      string
+		args      []string
 		env       map[string]string
 		wantColor bool
 	}{
-		{"NothingSet", nil, true},
-		{"NoColor", map[string]string{"NO_COLOR": "1"}, false},
-		{"DumbTerminal", map[string]string{"TERM": "dumb"}, false},
+		{"NothingSet", []string{"command"}, nil, true},
+		{"NoColor", []string{"command"}, map[string]string{"NO_COLOR": "1"}, false},
+		{"DumbTerminal", []string{"command"}, map[string]string{"TERM": "dumb"}, false},
+		{"NoColorFlag", []string{"--no-color", "command"}, nil, false},
+		{"ColorFlagWithNoColor", []string{"--color", "command"}, map[string]string{"NO_COLOR": "1"}, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			setColorEnv(t, test.env)
 			stdoutIsTerminal(t)
+			require.NoError(t, parseColorFlags(t, test.args...))
 			pager := filepath.Join(t.TempDir(), "pager")
 			require.NoError(t, os.WriteFile(pager, []byte("#!/bin/sh\ncat >\"$0.input\"\n"), 0o755))
 			t.Setenv("PAGER", pager)
