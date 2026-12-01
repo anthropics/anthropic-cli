@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/acctest"
@@ -152,6 +156,177 @@ func TestHandleApplyEscapesItsError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `a\x1b[2J.json`)
 	assert.NotContains(t, err.Error(), "\x1b")
+}
+
+const (
+	fakeAgentID       = "agent_01AAAAAAAAAAAAAAAAAAAAAA"
+	fakeRole          = `{"role_arn":"arn:aws:iam::000000000000:role/example","type":"aws_role"}`
+	fakeAgent         = `{"id": "` + fakeAgentID + `", "type": "agent", "version": 1, "description": "old", "execution_identity": ` + fakeRole + `}`
+	fakeMemoryStoreID = "memstore_01AAAAAAAAAAAAAAAAAAAAAA"
+	fakeMemoryStore   = `{"id": "` + fakeMemoryStoreID + `", "type": "memory_store", "description": "old", "backend": {"type": "managed"}, "updated_at": "2026-01-01T00:00:00Z"}`
+)
+
+// runApply runs `ant <globalArgs> apply --yes --prune` on each tree in turn, with
+// one lockfile, and returns the last run's requests, each as "METHOD URL BODY".
+// None leaves the process: agent routes get fakeAgent, the rest fakeMemoryStore.
+func runApply(t *testing.T, globalArgs string, trees ...map[string]string) (requests []string, err error) {
+	t.Helper()
+	setUserCacheDir(t)
+	var mu sync.Mutex
+	orig := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = orig })
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var body []byte
+		if req.Body != nil {
+			body, _ = io.ReadAll(req.Body)
+		}
+		mu.Lock()
+		requests = append(requests, strings.TrimSpace(req.Method+" "+req.URL.String()+" "+string(body)))
+		mu.Unlock()
+		answer := fakeMemoryStore
+		if strings.Contains(req.URL.Path, "/v1/agents") {
+			answer = fakeAgent
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(answer)),
+			Request:    req,
+		}, nil
+	})
+
+	dir := t.TempDir()
+	tree := filepath.Join(dir, "tree")
+	for _, files := range trees {
+		require.NoError(t, err)
+		requests = nil
+		require.NoError(t, os.RemoveAll(tree))
+		require.NoError(t, os.Mkdir(tree, 0o755))
+		acctest.WriteTree(t, tree, files)
+		root := bedrockTestRoot(nil)
+		root.Commands = append(root.Commands, &cli.Command{
+			Name:   "apply",
+			Flags:  []cli.Flag{&cli.BoolFlag{Name: "yes"}, &cli.BoolFlag{Name: "prune"}, &cli.StringFlag{Name: "lock-file"}},
+			Action: handleApply,
+		})
+		_, err = captureStdout(t, func() error {
+			return runRoot(root, fmt.Sprintf("%s apply --yes --prune --lock-file %s %s", globalArgs, filepath.Join(dir, claude.Registry().LockfileName()), tree))
+		})
+	}
+	return requests, err
+}
+
+func TestApplyOnBedrock(t *testing.T) {
+	const base = "https://bedrock.us-east-1.amazonaws.com/anthropic/v1"
+	created := map[string]string{
+		"memory_stores/m.yml": "description: notes\nbackend: {type: managed}\n",
+		"agents/a.md":         "---\nmodel: m\ndescription: d\nexecution_identity: " + fakeRole + "\n---\nsystem\n",
+	}
+
+	for _, tc := range []struct {
+		name  string
+		trees []map[string]string
+		want  []string
+	}{
+		{
+			name:  "creates",
+			trees: []map[string]string{created},
+			want: []string{
+				"POST " + base + `/memory_stores {"backend":{"type":"managed"},"description":"notes","name":"m"}`,
+				"POST " + base + `/agents {"description":"d","execution_identity":` + fakeRole + `,"model":"m","name":"a","system":"system"}`,
+			},
+		},
+		{
+			name: "updates, clearing what an agent's file dropped and sending no role, no backend and no null store description",
+			trees: []map[string]string{created, {
+				"memory_stores/m.yml": "name: renamed\nbackend: {type: managed}\n",
+				"agents/a.md":         "---\nmodel: m\nexecution_identity: " + fakeRole + "\n---\nsystem\n",
+			}},
+			want: []string{
+				"GET " + base + "/memory_stores/" + fakeMemoryStoreID,
+				"GET " + base + "/agents/" + fakeAgentID,
+				"POST " + base + "/memory_stores/" + fakeMemoryStoreID + ` {"name":"renamed"}`,
+				"POST " + base + "/agents/" + fakeAgentID + ` {"description":null,"model":"m","name":"a","system":"system","version":1}`,
+			},
+		},
+		{
+			name:  "archives",
+			trees: []map[string]string{created, {}},
+			want: []string{
+				"POST " + base + "/agents/" + fakeAgentID + "/archive",
+				"POST " + base + "/memory_stores/" + fakeMemoryStoreID + "/archive",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupBedrockTest(t)
+
+			requests, err := runApply(t, "--bedrock-region us-east-1", tc.trees...)
+
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tc.want, requests)
+		})
+	}
+}
+
+func TestApplyOnBedrockRefusesAKindBedrockDoesNotHave(t *testing.T) {
+	for kind, files := range map[string]map[string]string{
+		"skill":       {"skills/s/SKILL.md": "---\nname: s\ndescription: d\n---\nhow\n"},
+		"environment": {"environments/e.yml": "name: e\n"},
+		"vault":       {"vaults/v.yml": "display_name: v\n"},
+		"deployment":  {"deployments/d.yml": "agent: " + fakeAgentID + "\n"},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			setupBedrockTest(t)
+
+			requests, err := runApply(t, "--bedrock-region us-east-1", files)
+
+			assert.ErrorContains(t, err, "this is a "+kind+", which Amazon Bedrock doesn't have")
+			assert.Empty(t, requests)
+		})
+	}
+}
+
+func TestApplyOffBedrockIsUnchanged(t *testing.T) {
+	setupBedrockTest(t)
+	t.Setenv("ANTHROPIC_API_KEY", "fake-first-party-key")
+
+	requests, err := runApply(t, "", map[string]string{
+		"memory_stores/m.yml": "description: notes\n",
+		"agents/a.md":         "---\nmodel: m\n---\nsystem\n",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"GET https://api.anthropic.com/v1/models?limit=1",
+		`POST https://api.anthropic.com/v1/memory_stores {"description":"notes","name":"m"}`,
+		`POST https://api.anthropic.com/v1/agents {"model":"m","name":"a","system":"system"}`,
+	}, requests)
+}
+
+func TestApplyWithAPipedCredentialIsOffBedrock(t *testing.T) {
+	const foundryBase = "https://my-resource.services.ai.azure.com/anthropic"
+	for flag, base := range map[string]string{
+		"--api-key-stdin":            "https://api.anthropic.com",
+		"--auth-token-stdin":         "https://api.anthropic.com",
+		"--foundry-api-key-stdin":    foundryBase,
+		"--foundry-auth-token-stdin": foundryBase,
+	} {
+		t.Run(flag, func(t *testing.T) {
+			setupBedrockTest(t)
+			t.Setenv("ANTHROPIC_BEDROCK_REGION", "us-east-1")
+			t.Setenv("ANTHROPIC_FOUNDRY_RESOURCE", "my-resource")
+			withStdinCredential(t, "fake-piped-credential\n")
+
+			requests, err := runApply(t, flag, map[string]string{"environments/e.yml": "name: e\n"})
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{
+				"GET " + base + "/v1/models?limit=1",
+				"POST " + base + `/v1/environments {"name":"e"}`,
+			}, requests)
+		})
+	}
 }
 
 func setUserCacheDir(t *testing.T) string {

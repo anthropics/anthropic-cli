@@ -30,7 +30,7 @@ func thread(id, parent, status string, createdSec int) Thread {
 
 func openThreads(t *testing.T, api *fakeAPI) *Threads {
 	t.Helper()
-	ts, err := OpenThreads(context.Background(), api.client, "sesn_1")
+	ts, err := OpenThreads(context.Background(), api.platform(api.client, "sesn_1"))
 	require.NoError(t, err)
 	t.Cleanup(ts.Close)
 	return ts
@@ -242,7 +242,7 @@ func TestThreadsCloseStopsEverything(t *testing.T) {
 	api.streams <- newStream()
 	api.threads = []Thread{thread("sthr_p", "", "running", 1), thread("sthr_c", "sthr_p", "running", 2)}
 	api.threadStreams = map[string]*stream{"sthr_c": newStream()}
-	ts, err := OpenThreads(context.Background(), api.client, "sesn_1")
+	ts, err := OpenThreads(context.Background(), FirstParty(api.client, "sesn_1"))
 	require.NoError(t, err)
 	for u := nextThreadUpdate(t, ts); u.ThreadID != "sthr_c"; u = nextThreadUpdate(t, ts) {
 	}
@@ -291,7 +291,7 @@ func TestThreadsPrimaryFatalTearsDownChildren(t *testing.T) {
 
 func TestOnceThreadConnStopsAfterCatchUp(t *testing.T) {
 	api := newFakeAPI(t)
-	c := openThread(context.Background(), api.client, "sesn_1", "sthr_c", modeOnce)
+	c := openThread(context.Background(), FirstParty(api.client, "sesn_1"), "sthr_c", modeOnce)
 	defer c.Close()
 	assert.Equal(t, Update{Kind: KindConn, Connected: true, Backfilled: true}, nextUpdate(t, c))
 	_, ok := <-c.Updates()

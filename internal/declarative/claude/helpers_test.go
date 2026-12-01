@@ -218,36 +218,42 @@ func (f *fakeClient) Destroy(_ context.Context, kind core.Kind, id string) error
 
 // harness bundles everything a plan-and-apply round needs.
 type harness struct {
-	t      *testing.T
-	root   string
-	client *fakeClient
-	lock   *core.Lockfile
+	t        *testing.T
+	registry *core.Registry
+	root     string
+	client   *fakeClient
+	lock     *core.Lockfile
 }
 
 func newHarness(t *testing.T, files map[string]string) *harness {
 	t.Helper()
+	return newHarnessOn(t, Registry(), files)
+}
+
+func newHarnessOn(t *testing.T, registry *core.Registry, files map[string]string) *harness {
+	t.Helper()
 	root := writeTree(t, files)
-	lock, err := core.LoadLockfile(Registry(), filepath.Join(root, Registry().LockfileName()))
+	lock, err := core.LoadLockfile(registry, filepath.Join(root, registry.LockfileName()))
 	require.NoError(t, err)
-	return &harness{t: t, root: root, client: newFakeClient(), lock: lock}
+	return &harness{t: t, registry: registry, root: root, client: newFakeClient(), lock: lock}
 }
 
 // reloadLock re-reads state from disk, proving the lockfile actually
 // round-trips rather than only living in memory.
 func (h *harness) reloadLock() {
 	h.t.Helper()
-	lock, err := core.LoadLockfile(Registry(), h.lock.Path)
+	lock, err := core.LoadLockfile(h.registry, h.lock.Path)
 	require.NoError(h.t, err)
 	h.lock = lock
 }
 
 func (h *harness) plan(opts ...func(*core.Planner)) *core.Plan {
 	h.t.Helper()
-	loader := core.NewLoader(Registry(), h.root, nil)
+	loader := core.NewLoader(h.registry, h.root, nil)
 	require.NoError(h.t, loader.Add(context.Background(), []string{h.root}))
 	require.NoError(h.t, loader.AddKeys(context.Background(), h.lock.Keys()))
 
-	planner := &core.Planner{Registry: Registry(), Client: h.client, Lock: h.lock}
+	planner := &core.Planner{Registry: h.registry, Client: h.client, Lock: h.lock}
 	for _, opt := range opts {
 		opt(planner)
 	}

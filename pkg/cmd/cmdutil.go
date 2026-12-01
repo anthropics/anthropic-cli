@@ -92,11 +92,13 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	//      --foundry-auth-token-stdin or ANTHROPIC_FOUNDRY_API_KEY /
 	//      ANTHROPIC_FOUNDRY_AUTH_TOKEN
 	//      (Claude in Microsoft Foundry, an API key or an Entra ID token)
-	//   8. profile from active_config → "default" (implicit)
+	//   8. --bedrock-region / ANTHROPIC_BEDROCK_REGION
+	//      (Amazon Bedrock, AWS credentials)
+	//   9. profile from active_config → "default" (implicit)
 	// The explicit/implicit profile split means: a profile you named beats
-	// federation env vars and the Google Cloud, AWS and Foundry settings (you
-	// asked for it), but those beat a profile that just happened to be lying
-	// around in active_config.
+	// federation env vars and the Google Cloud, AWS, Foundry and Bedrock
+	// settings (you asked for it), but those beat a profile that just happened
+	// to be lying around in active_config.
 	apiKey, apiKeySet := directCredential("api-key")
 	authToken, authTokenSet := directCredential("auth-token")
 	cfg, profileExplicit := loadProfileIfUsable(root)
@@ -106,6 +108,7 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	gcAnySet := gc.AnySet()
 	aw := awsFromRoot(root)
 	fd := foundryFromRoot(root)
+	br := bedrockFromRoot(root)
 	extra := extraClientFlagsFromCmd(cmd)
 	customHeaders := customHeadersFromEnv()
 	apiKeySrc, authTokenSrc, envVar := "", "", ""
@@ -118,7 +121,12 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 		envVar = credentialEnvVar(root, "auth-token")
 	}
 	profile, _ := activeProfile(root)
-	warnIfMultipleAuthSources(apiKeySrc, authTokenSrc, cfg != nil && profileExplicit, fedAnySet, gcAnySet, aw.AnySet(), fd.AnySet(), cfg != nil && !profileExplicit, envVar, profile)
+	sources := authSources(apiKeySrc, authTokenSrc, cfg != nil && profileExplicit, fedAnySet, gcAnySet, aw.AnySet(), fd.AnySet(), br.AnySet(), cfg != nil && !profileExplicit)
+	warnIfMultipleAuthSources(sources, cfg != nil, envVar, profile)
+	if err := requireBedrock(cmd, sources); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 
 	useProfile := func() {
 		opts = append(opts, option.WithConfigQuiet(cfg))
@@ -195,6 +203,16 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 		fd.noteIgnoredBaseURL(os.Stderr, extra.BaseURL)
 		extra.BaseURL = ""
 		customHeaders = nil
+	case br.AnySet():
+		brOpts, err := br.requestOptions(context.Background())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		opts = append(opts, brOpts...)
+		br.noteIgnoredBaseURL(os.Stderr, extra.BaseURL)
+		extra.BaseURL = ""
+		customHeaders = nil
 	case cfg != nil:
 		useProfile()
 	}
@@ -207,22 +225,18 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	return opts
 }
 
-// warnIfMultipleAuthSources emits a one-shot stderr notice when more than one
-// credential source is configured, naming the sources and the precedence
-// winner. No secret values are printed. Order matches the credential
-// precedence (explicit profile beats federation, Google Cloud, AWS and Foundry;
-// implicit doesn't). apiKeySrc / authTokenSrc are the source labels for those
-// tiers ("" when unset) so a stdin-supplied credential isn't reported as its
-// env var.
-func warnIfMultipleAuthSources(apiKeySrc, authTokenSrc string, profileExplicit, federation, googleCloud, awsTier, foundryTier, profileImplicit bool, envVar, profile string) {
+// authSources names the configured credential sources, the precedence winner
+// first, with no secret values. apiKeySrc / authTokenSrc are those tiers' source
+// labels ("" when unset), so a piped credential isn't reported as its env var.
+func authSources(apiKeySrc, authTokenSrc string, profileExplicit, federation, googleCloud, awsTier, foundryTier, bedrockTier, profileImplicit bool) []string {
 	type src struct {
 		on   bool
 		name string
 	}
 	// The order of this slice MUST match the switch in getDefaultRequestOptions
-	// (and credWinner in authStatus) — on[0] is reported as the winner. Both
-	// orderings derive from the precedence comment block at the top of
-	// getDefaultRequestOptions; if you reorder one, reorder all three.
+	// (and credWinner in authStatus) — the first one on is reported as the
+	// winner. Both orderings derive from the precedence comment block at the top
+	// of getDefaultRequestOptions; if you reorder one, reorder all three.
 	all := []src{
 		{apiKeySrc != "", apiKeySrc},
 		{authTokenSrc != "", authTokenSrc},
@@ -231,6 +245,7 @@ func warnIfMultipleAuthSources(apiKeySrc, authTokenSrc string, profileExplicit, 
 		{googleCloud, "Google Cloud (--google-cloud-* / ANTHROPIC_GOOGLE_CLOUD_*)"},
 		{awsTier, "AWS (--aws-* / ANTHROPIC_AWS_*)"},
 		{foundryTier, "Foundry (--foundry-* / ANTHROPIC_FOUNDRY_*)"},
+		{bedrockTier, "Bedrock (--bedrock-* / ANTHROPIC_BEDROCK_*)"},
 		{profileImplicit, "active profile (active_config)"},
 	}
 	var on []string
@@ -239,13 +254,20 @@ func warnIfMultipleAuthSources(apiKeySrc, authTokenSrc string, profileExplicit, 
 			on = append(on, s.name)
 		}
 	}
+	return on
+}
+
+// warnIfMultipleAuthSources emits a one-shot stderr notice when authSources
+// returned more than one source, naming them and the precedence winner.
+// hasProfile says one of them is a profile.
+func warnIfMultipleAuthSources(on []string, hasProfile bool, envVar, profile string) {
 	if len(on) < 2 {
 		return
 	}
 	multiAuthWarnOnce.Do(func() {
 		// envVar is "" unless the credential came from it. With nothing else
 		// configured, unsetting it is all it takes to get the profile back.
-		if len(on) == 2 && envVar != "" && (profileExplicit || profileImplicit) {
+		if len(on) == 2 && envVar != "" && hasProfile {
 			state := "set"
 			if os.Getenv(envVar) == "" {
 				state = "set but empty"

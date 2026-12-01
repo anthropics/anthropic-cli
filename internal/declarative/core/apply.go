@@ -176,6 +176,10 @@ func (a *Applier) update(ctx context.Context, change *Change, desired *desiredBo
 	id := change.Entry.ID
 	body := deepCopyMap(desired.Body)
 	applyClears(body, change)
+	// An API can refuse a field it won't change even when the value is the same.
+	for _, path := range change.spec.immutable {
+		deletePath(body, path)
+	}
 	if change.spec.UpdateNeedsVersion {
 		// The API uses this to reject an update racing another writer.
 		// Send what we actually read, not what the lockfile remembers.

@@ -35,6 +35,7 @@ func TestStatusHintAndFooterLines(t *testing.T) {
    sesn_011CZkZAtmR3yMPDzynEDxu7  …tform.claude.com/workspaces/default/sessions/sesn_011CZkZAtmR3yMPDzynEDxu7
 `, metaLine("sesn_011CZkZAtmR3yMPDzynEDxu7", url, 110))
 	require.Equal(t, "   sesn_x", trimLines(metaLine("sesn_x", url, 20)), "too narrow: id only")
+	require.Equal(t, "   sesn_x", trimLines(metaLine("sesn_x", "", 200)), "no link: id only")
 	require.Contains(t, metaLine("sesn_x", url, 200), "  "+url, "fits whole")
 	require.Contains(t, hintLine(modeCompose, false, false, "boom", 100), "boom")
 }

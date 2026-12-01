@@ -35,7 +35,8 @@ func Run(ctx context.Context, session Session, opts Options) error {
 type Options struct {
 	// Verbose starts with tool bodies and token usage expanded (Ctrl-O toggles it).
 	Verbose bool
-	// ConsoleURL is the session's page in the web Console, shown in the footer.
+	// ConsoleURL is the session's page in the web Console, shown in the footer
+	// unless empty.
 	ConsoleURL string
 }
 

@@ -15,8 +15,7 @@ import (
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
 )
 
-// The kinds `ant apply` manages. Each is the `type` of its API resource, by
-// which fromAPI finds its rows.
+// The kinds `ant apply` manages. Each is the `type` of its API resource.
 const (
 	KindSkill       core.Kind = "skill"
 	KindEnvironment core.Kind = "environment"
@@ -49,6 +48,17 @@ var (
 	metadata = core.Fields{
 		"metadata": {Metadata: true},
 	}
+	// agentFields are what an agent has on every platform.
+	agentFields = core.Fields{
+		// `model: x` is accepted, but read back as `{id: x, speed: …}`.
+		"model":       {Shorthand: "id", Summary: true},
+		"description": {Clearable: true},
+		"system":      {Clearable: true},
+		// This list and mcp_servers also take `- ./path.yml` entries, for tool
+		// specs a framework generates rather than a person types.
+		"tools":      {Clearable: true, MatchBy: []string{"name", "type"}, Include: true},
+		"multiagent": {Clearable: true},
+	}
 )
 
 // updatedAt is the stamp of every kind whose updated_at moves when it is edited.
@@ -78,27 +88,36 @@ func with(sets ...core.Fields) core.Fields {
 	return out
 }
 
+// kindByResource maps a key of apischema.Resources to the kind it describes.
+// Two resources can share a `type`, so only the key says which one is meant.
+var kindByResource = map[string]core.Kind{
+	"beta.skills":        KindSkill,
+	"beta.environments":  KindEnvironment,
+	"beta.memory_stores": KindMemoryStore,
+	"beta.vaults":        KindVault,
+	"beta.agents":        KindAgent,
+	"beta.deployments":   KindDeployment,
+
+	"beta.bedrock.memory_stores": KindMemoryStore,
+	"beta.bedrock.agents":        KindAgent,
+}
+
 // fromAPI overwrites Computed, WriteOnly and Ref on every path apischema has
-// for the kind.
-func fromAPI(kind core.Kind, byHand core.Fields) core.Fields {
-	for _, resource := range apischema.Resources {
-		if resource.Type != string(kind) {
-			continue
-		}
-		for _, f := range resource.Fields {
-			field := byHand[f.Path]
-			field.Computed = f.InResponse && !f.InCreate
-			field.WriteOnly = f.InCreate && !f.InResponse
-			field.Ref = reference(f)
-			byHand[f.Path] = field
-		}
+// for the resource.
+func fromAPI(resource string, byHand core.Fields) core.Fields {
+	for _, f := range apischema.Resources[resource].Fields {
+		field := byHand[f.Path]
+		field.Computed = f.InResponse && !f.InCreate
+		field.WriteOnly = f.InCreate && !f.InResponse
+		field.Ref = reference(f)
+		byHand[f.Path] = field
 	}
 	return byHand
 }
 
 func reference(f apischema.Field) *core.Ref {
 	for _, r := range f.References {
-		resource, ok := apischema.Resources[r.Resource]
+		kind, ok := kindByResource[r.Resource]
 		// A path names a skill of the user's own, never one of Anthropic's.
 		if !ok || r.Type == "anthropic" {
 			continue
@@ -107,7 +126,7 @@ func reference(f apischema.Field) *core.Ref {
 		if r.IDField != "" {
 			as = core.EncodeObject(r.Type, r.IDField)
 		}
-		return &core.Ref{To: []core.Kind{core.Kind(resource.Type)}, List: f.List, As: as}
+		return &core.Ref{To: []core.Kind{kind}, List: f.List, As: as}
 	}
 	return nil
 }
@@ -132,7 +151,7 @@ func Registry() *core.Registry {
 			StampMovesOnlyOnEdit: true,
 			StampName:            "latest_version_id",
 			Destroy:              byDeleting,
-			Fields: fromAPI(KindSkill, core.Fields{
+			Fields: fromAPI("beta.skills", core.Fields{
 				// Skills have no update endpoint and a version upload carries
 				// only files, so a title change cannot be applied at all; and
 				// the `name` in SKILL.md is the skill's identity, which a new
@@ -147,7 +166,7 @@ func Registry() *core.Registry {
 			Stamp:    updatedAt,
 			Destroy:  byArchiving,
 			Build:    build(prose{field: "description"}),
-			Fields: fromAPI(KindEnvironment, with(named, archivable, metadata, core.Fields{
+			Fields: fromAPI("beta.environments", with(named, archivable, metadata, core.Fields{
 				"description": {Clearable: true},
 			})),
 		},
@@ -159,7 +178,7 @@ func Registry() *core.Registry {
 			Stamp:    updatedAt,
 			Destroy:  byArchiving,
 			Build:    build(prose{field: "description"}),
-			Fields: fromAPI(KindMemoryStore, with(named, archivable, metadata, core.Fields{
+			Fields: fromAPI("beta.memory_stores", with(named, archivable, metadata, core.Fields{
 				// Rendered into the system prompt of every session the store is
 				// attached to, so it is worth showing in the plan.
 				"description": {Clearable: true, Summary: true},
@@ -174,7 +193,7 @@ func Registry() *core.Registry {
 			Stamp:    updatedAt,
 			Destroy:  byArchiving,
 			Build:    buildVault,
-			Fields: fromAPI(KindVault, with(archivable, metadata, core.Fields{
+			Fields: fromAPI("beta.vaults", with(archivable, metadata, core.Fields{
 				// A vault has no `name`; this is what the API calls it.
 				"display_name": {Summary: true},
 			})),
@@ -190,18 +209,8 @@ func Registry() *core.Registry {
 			StampName:            "version",
 			Destroy:              byArchiving,
 			Build:                build(prose{field: "system"}),
-			Fields: fromAPI(KindAgent, with(named, archivable, metadata, core.Fields{
-				// `model: x` is accepted, but read back as `{id: x, speed: …}`.
-				"model":       {Shorthand: "id", Summary: true},
-				"description": {Clearable: true},
-				"system":      {Clearable: true},
-				// A plan pairs list elements up before diffing them; these are
-				// the members that say which element is which. Both lists also
-				// take `- ./path.yml` entries spliced in from a data file, for
-				// tool specs a framework generates rather than a person types.
-				"tools":       {Clearable: true, MatchBy: []string{"name", "type"}, Include: true},
+			Fields: fromAPI("beta.agents", with(named, archivable, metadata, agentFields, core.Fields{
 				"mcp_servers": {Clearable: true, MatchBy: []string{"name", "url"}, Include: true},
-				"multiagent":  {Clearable: true},
 				"skills":      {Clearable: true, MatchBy: []string{"skill_id"}},
 			})),
 		},
@@ -211,7 +220,7 @@ func Registry() *core.Registry {
 			Stamp:    updatedAt,
 			Destroy:  byArchiving,
 			Build:    build(firstMessage),
-			Fields: fromAPI(KindDeployment, with(named, archivable, metadata, core.Fields{
+			Fields: fromAPI("beta.deployments", with(named, archivable, metadata, core.Fields{
 				"description": {Clearable: true},
 				// A mixed list: files and repositories are written as the API
 				// takes them and pass through; a memory store may be a path to

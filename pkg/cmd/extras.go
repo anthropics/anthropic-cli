@@ -178,5 +178,15 @@ func init() {
 			Usage:   "Full base URL for Claude in Microsoft Foundry, including the /anthropic path, instead of --foundry-resource. Foundry credentials are sent only here or to the resource, never to --base-url.",
 			Sources: cli.EnvVars("ANTHROPIC_FOUNDRY_BASE_URL"),
 		},
+		&cli.StringFlag{
+			Name:    "bedrock-region",
+			Usage:   "AWS region for Amazon Bedrock. Setting this sends requests to Amazon Bedrock, signed with AWS credentials from the default credential chain. If AWS_BEARER_TOKEN_BEDROCK is set, its value is sent as a bearer token and requests aren't signed. The beta:bedrock:* commands need it. AWS_REGION doesn't set it.",
+			Sources: cli.EnvVars("ANTHROPIC_BEDROCK_REGION"),
+		},
+		&cli.StringFlag{
+			Name:    "bedrock-base-url",
+			Usage:   "Full base URL for Amazon Bedrock, once --bedrock-region has selected it. It replaces the regional endpoints for every request and is used exactly as given, so add the /anthropic path if the beta:bedrock:* commands need it there. AWS credentials are sent only here or to the regional endpoints, never to --base-url.",
+			Sources: cli.EnvVars("ANTHROPIC_BEDROCK_BASE_URL"),
+		},
 	)
 }

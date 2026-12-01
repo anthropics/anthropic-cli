@@ -45,6 +45,7 @@ var _ Session = (*live.Threads)(nil)
 // Options configures Serve.
 type Options struct {
 	// ConsoleURL is the session's page in the web Console, for the header link.
+	// Empty leaves the link out.
 	ConsoleURL string
 	// Open is called once the server is listening, with the path of a local
 	// page that leads to the viewer; nil just prints the viewer's URL via Logf.

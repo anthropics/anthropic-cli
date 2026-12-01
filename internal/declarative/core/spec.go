@@ -94,7 +94,8 @@ type Field struct {
 	// element of this array".
 	WriteOnly bool
 	// Immutable marks a value fixed when the resource is created. Changing it
-	// needs a replace, which core refuses to do on the user's behalf.
+	// needs a replace, which core refuses to do on the user's behalf, and an
+	// update never sends it.
 	Immutable bool
 	// Clearable marks a value that deleting from the file should actually
 	// remove, by sending an explicit null. Without it the field follows the

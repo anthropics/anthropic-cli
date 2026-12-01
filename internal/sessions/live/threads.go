@@ -3,14 +3,12 @@ package live
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/packages/pagination"
 )
 
 // Thread is one execution thread of a multi-agent session as threads.list
@@ -79,9 +77,9 @@ type childThread struct {
 
 // OpenThreads fails fast like Open; thread discovery then runs in the
 // background for as long as the primary Conn lives.
-func OpenThreads(ctx context.Context, client anthropic.Client, sessionID string) (*Threads, error) {
+func OpenThreads(ctx context.Context, api SessionService) (*Threads, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	primary, err := Open(ctx, client, sessionID)
+	primary, err := Open(ctx, api)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -244,7 +242,7 @@ func (t *Threads) awaitListRequest() bool {
 
 func (t *Threads) listThreads() ([]Thread, error) {
 	var threads []Thread
-	it := t.primary.client.Beta.Sessions.Threads.ListAutoPaging(t.ctx, t.primary.sessionID, anthropic.BetaSessionThreadListParams{})
+	it := t.primary.api.threads(t.ctx)
 	for it.Next() {
 		threads = append(threads, it.Current())
 	}
@@ -284,7 +282,7 @@ func (t *Threads) reconcile(threads []Thread) {
 			t.streamsInUse++
 		}
 		child := &childThread{
-			conn:        openThread(t.ctx, t.primary.client, t.primary.sessionID, listed.ID, mode),
+			conn:        openThread(t.ctx, t.primary.api, listed.ID, mode),
 			createdAt:   listed.CreatedAt,
 			holdsStream: mode == modeStream,
 		}
@@ -303,35 +301,18 @@ const (
 	modeOnce                     // backfill once and stop
 )
 
-// openThread follows one thread of sessionID. It makes no request up front;
-// failures surface as KindConn updates like any reconnect. Session() stays
-// zero; Threads never writes through a child.
-func openThread(ctx context.Context, client anthropic.Client, sessionID string, threadID ThreadID, mode threadMode) *Conn {
-	events := client.Beta.Sessions.Threads.Events
+// openThread follows one thread of api's session. It makes no request up
+// front; failures surface as KindConn updates like any reconnect. Session()
+// stays zero; Threads never writes through a child.
+func openThread(ctx context.Context, api SessionService, threadID ThreadID, mode threadMode) *Conn {
 	src := source{
-		// The endpoint has no order parameter; it pages oldest-first.
-		list: func(ctx context.Context, _ bool) *pagination.PageCursorAutoPager[Event] {
-			return events.ListAutoPaging(ctx, threadID, anthropic.BetaSessionThreadEventListParams{SessionID: sessionID})
-		},
+		list: func(ctx context.Context, _ bool) pager[Event] { return api.threadEvents(ctx, threadID) },
 		once: mode == modeOnce,
 	}
 	if mode == modeStream {
-		src.stream = func(ctx context.Context) (subscription, error) {
-			sse := events.StreamEvents(ctx, threadID, anthropic.BetaSessionThreadEventStreamParams{
-				SessionID:   sessionID,
-				EventDeltas: messageDeltas,
-				Betas:       []anthropic.AnthropicBeta{deltasBeta},
-			})
-			// The thread stream's frames are the session stream's shapes
-			// under a different Go type, so they round-trip through JSON.
-			return subscribe(ctx, sse, func(threadFrame anthropic.BetaManagedAgentsStreamSessionThreadEventsUnion) streamEvent {
-				var frame streamEvent
-				_ = json.Unmarshal([]byte(threadFrame.RawJSON()), &frame)
-				return frame
-			})
-		}
+		src.stream = func(ctx context.Context) (subscription, error) { return api.threadStream(ctx, threadID) }
 	}
-	c := newConn(ctx, client, sessionID, src)
+	c := newConn(ctx, api, src)
 	go c.run()
 	return c
 }

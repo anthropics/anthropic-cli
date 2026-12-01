@@ -1,0 +1,356 @@
+package cmd
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
+	"github.com/tidwall/gjson"
+	"github.com/urfave/cli/v3"
+)
+
+var betaBedrockSessionsEventsList = cli.Command{
+	Name:    "list",
+	Usage:   "List Events",
+	Suggest: true,
+	Flags: []cli.Flag{
+		&requestflag.Flag[string]{
+			Name:      "session-id",
+			Usage:     "Session ID to list events for.",
+			Required:  true,
+			PathParam: "session_id",
+		},
+		&requestflag.Flag[any]{
+			Name:      "created-at-gt",
+			Usage:     "Return events created after this time (exclusive). Compared against the event's `processed_at` value.",
+			QueryPath: "created_at[gt]",
+		},
+		&requestflag.Flag[any]{
+			Name:      "created-at-gte",
+			Usage:     "Return events created at or after this time (inclusive). Compared against the event's `processed_at` value.",
+			QueryPath: "created_at[gte]",
+		},
+		&requestflag.Flag[any]{
+			Name:      "created-at-lt",
+			Usage:     "Return events created before this time (exclusive). Compared against the event's `processed_at` value.",
+			QueryPath: "created_at[lt]",
+		},
+		&requestflag.Flag[any]{
+			Name:      "created-at-lte",
+			Usage:     "Return events created at or before this time (inclusive). Compared against the event's `processed_at` value.",
+			QueryPath: "created_at[lte]",
+		},
+		&requestflag.Flag[int64]{
+			Name:      "limit",
+			Usage:     "Maximum results per page. Default 1000, maximum 1000.",
+			QueryPath: "limit",
+		},
+		&requestflag.Flag[string]{
+			Name:      "order",
+			Usage:     "Sort direction for results, ordered by the event's `processed_at`. Defaults to `asc` (chronological).\n\nAllowed values: \"asc\", \"desc\".",
+			QueryPath: "order",
+		},
+		&requestflag.Flag[string]{
+			Name:      "page",
+			Usage:     "Opaque pagination cursor from a previous response's `next_page`.",
+			QueryPath: "page",
+		},
+		&requestflag.Flag[[]string]{
+			Name:      "type",
+			Usage:     "Filter by event type. Values match the `type` field on returned events (for example, `user.message` or `agent.tool_use`). Omit to return all event types. If the service does not support MCP elicitation, a request that names `agent.mcp_elicitation` or `user.mcp_elicitation_response` fails with a 400 error. Send the request again without those types.",
+			QueryPath: "types",
+		},
+		&requestflag.Flag[[]string]{
+			Name:       "beta",
+			Usage:      "This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this header.",
+			HeaderPath: "anthropic-beta",
+		},
+		&requestflag.Flag[int64]{
+			Name:  "max-items",
+			Usage: "The maximum number of items to return (use -1 for unlimited).",
+		},
+	},
+	Action:          handleBetaBedrockSessionsEventsList,
+	HideHelpCommand: true,
+}
+
+var betaBedrockSessionsEventsSend = requestflag.WithInnerFlags(cli.Command{
+	Name:    "send",
+	Usage:   "Sends events to the session. Unless it holds only `user.interrupt` events, the\nrequest starts the session's sandbox if none is running. In a session that has\nan `s3_mount` or `s3_object` resource, the request does not wait for the\nsandbox: if the sandbox does not start, the request still succeeds. In such a\nsession, `session.error` events report a failed mount or copy, or a\n`working_directory` that cannot be created, and can report other causes.\nMessages the session accepted are kept if the sandbox does not start, so do not\nsend them again. In a session with no S3 resource and no S3 skills folder, the\nrequest can wait for the sandbox and fail if it does not start.",
+	Suggest: true,
+	Flags: []cli.Flag{
+		&requestflag.Flag[string]{
+			Name:      "session-id",
+			Usage:     "Session ID to send events to.",
+			Required:  true,
+			PathParam: "session_id",
+		},
+		&requestflag.Flag[[]map[string]any]{
+			Name:     "event",
+			Usage:    "Events to send to the `session`, applied in order. Maximum 1000 events.",
+			Required: true,
+			BodyPath: "events",
+		},
+		&requestflag.Flag[[]string]{
+			Name:       "beta",
+			Usage:      "This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this header.",
+			HeaderPath: "anthropic-beta",
+		},
+	},
+	Action:          handleBetaBedrockSessionsEventsSend,
+	HideHelpCommand: true,
+}, map[string][]requestflag.HasOuterFlag{
+	"event": {
+		&requestflag.InnerFlag[string]{
+			Name:       "event.type",
+			Usage:      `Allowed values: "user.message", "user.interrupt", "user.tool_confirmation", "user.custom_tool_result", "system.message", "user.mcp_elicitation_response".`,
+			InnerField: "type",
+		},
+		&requestflag.InnerFlag[any]{
+			Name:       "event.content",
+			InnerField: "content",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "event.custom-tool-use-id",
+			Usage:      "The id of the `agent.custom_tool_use` event this result corresponds to. It is also listed in the last `session.status_idle` [event's](https://platform.claude.com/docs/en/api/beta/sessions/events/list#beta_managed_agents_session_requires_action.event_ids) `stop_reason.event_ids` field.",
+			InnerField: "custom_tool_use_id",
+		},
+		&requestflag.InnerFlag[*string]{
+			Name:       "event.deny-message",
+			Usage:      "Optional message providing context for a 'deny' decision. Only allowed when result is 'deny'.",
+			InnerField: "deny_message",
+		},
+		&requestflag.InnerFlag[*bool]{
+			Name:       "event.is-error",
+			Usage:      "Whether the tool execution resulted in an error.",
+			InnerField: "is_error",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "event.mcp-elicitation-id",
+			Usage:      "The id of the `agent.mcp_elicitation` event to answer. 1-128 characters, starting with `sevt_`. An id that matches no such event in the session fails with a 400 error. When the error has details, `error.details.error_code` is `mcp_elicitation_not_found`.",
+			InnerField: "mcp_elicitation_id",
+		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "event.response",
+			Usage:      "The answer, as an object with `type` set to `accept`, `decline` or `cancel`, for example `{\"type\": \"accept\"}`.",
+			InnerField: "response",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "event.result",
+			Usage:      "The confirmation result: 'allow' or 'deny'.\n\nAllowed values: \"allow\", \"deny\".",
+			InnerField: "result",
+		},
+		&requestflag.InnerFlag[*string]{
+			Name:       "event.session-thread-id",
+			Usage:      "If absent, interrupts every non-archived thread in a multiagent session (or the primary alone in a single-agent session). If present, interrupts only the named thread.",
+			InnerField: "session_thread_id",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "event.tool-use-id",
+			Usage:      "The id of the `agent.tool_use` or `agent.mcp_tool_use` event this result corresponds to, which can be found in the last `session.status_idle` [event's](https://platform.claude.com/docs/en/api/beta/sessions/events/list#beta_managed_agents_session_requires_action.event_ids) `stop_reason.event_ids` field.",
+			InnerField: "tool_use_id",
+		},
+	},
+})
+
+var betaBedrockSessionsEventsStream = cli.Command{
+	Name:    "stream",
+	Usage:   "Stream Events",
+	Suggest: true,
+	Flags: []cli.Flag{
+		&requestflag.Flag[string]{
+			Name:      "session-id",
+			Usage:     "Session ID to stream events from.",
+			Required:  true,
+			PathParam: "session_id",
+		},
+		&requestflag.Flag[[]string]{
+			Name:      "event-delta",
+			Usage:     "When set, this connection also receives streaming deltas (`event_start`, `event_delta`) while an event is being produced, before the event itself arrives. Deltas are best-effort; when the final event is produced it carries the complete content. A model request that ends early (an error or interrupt) produces no final event — its terminal `span.model_request_end` closes the preview. Accepts one or more event types to preview and may be repeated: `agent.message` streams `content_delta` fragments; `agent.thinking` is start-only — a signal that the agent has begun extended thinking, concluded by the `agent.thinking` event itself. Only previews of the requested event types are sent.",
+			QueryPath: "event_deltas",
+		},
+		&requestflag.Flag[[]string]{
+			Name:       "beta",
+			Usage:      "This endpoint is in beta: requests must send `managed-agents-2026-04-01` in this header.",
+			HeaderPath: "anthropic-beta",
+		},
+		&requestflag.Flag[int64]{
+			Name:  "max-items",
+			Usage: "The maximum number of items to return (use -1 for unlimited).",
+		},
+	},
+	Action:          handleBetaBedrockSessionsEventsStream,
+	HideHelpCommand: true,
+}
+
+func handleBetaBedrockSessionsEventsList(ctx context.Context, cmd *cli.Command) error {
+	client := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
+	unusedArgs := cmd.Args().Slice()
+	if !cmd.IsSet("session-id") && len(unusedArgs) > 0 {
+		cmd.Set("session-id", unusedArgs[0])
+		unusedArgs = unusedArgs[1:]
+	}
+	if len(unusedArgs) > 0 {
+		return fmt.Errorf("Unexpected extra arguments: %v", unusedArgs)
+	}
+
+	options, err := flagOptions(
+		cmd,
+		apiquery.NestedQueryFormatBrackets,
+		apiquery.ArrayQueryFormatBrackets,
+		EmptyBody,
+		false,
+	)
+	if err != nil {
+		return err
+	}
+
+	params := anthropic.BetaBedrockSessionEventListParams{}
+
+	format := "explore"
+	explicitFormat := cmd.Root().IsSet("format")
+	if explicitFormat {
+		format = cmd.Root().String("format")
+	}
+	transform := cmd.Root().String("transform")
+	if format == "raw" {
+		var res []byte
+		options = append(options, option.WithResponseBodyInto(&res))
+		_, err = client.Beta.Bedrock.Sessions.Events.List(
+			ctx,
+			cmd.Value("session-id").(string),
+			params,
+			options...,
+		)
+		if err != nil {
+			return err
+		}
+		obj := gjson.ParseBytes(res)
+		return ShowJSON(obj, ShowJSONOpts{
+			ExplicitFormat: explicitFormat,
+			Format:         format,
+			RawOutput:      cmd.Root().Bool("raw-output"),
+			Title:          "beta:bedrock:sessions:events list",
+			Transform:      transform,
+		})
+	} else {
+		iter := client.Beta.Bedrock.Sessions.Events.ListAutoPaging(
+			ctx,
+			cmd.Value("session-id").(string),
+			params,
+			options...,
+		)
+		maxItems := int64(-1)
+		if cmd.IsSet("max-items") {
+			maxItems = cmd.Value("max-items").(int64)
+		}
+		return ShowJSONIterator(iter, maxItems, ShowJSONOpts{
+			ExplicitFormat: explicitFormat,
+			Format:         format,
+			RawOutput:      cmd.Root().Bool("raw-output"),
+			Title:          "beta:bedrock:sessions:events list",
+			Transform:      transform,
+		})
+	}
+}
+
+func handleBetaBedrockSessionsEventsSend(ctx context.Context, cmd *cli.Command) error {
+	client := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
+	unusedArgs := cmd.Args().Slice()
+	if !cmd.IsSet("session-id") && len(unusedArgs) > 0 {
+		cmd.Set("session-id", unusedArgs[0])
+		unusedArgs = unusedArgs[1:]
+	}
+	if len(unusedArgs) > 0 {
+		return fmt.Errorf("Unexpected extra arguments: %v", unusedArgs)
+	}
+
+	options, err := flagOptions(
+		cmd,
+		apiquery.NestedQueryFormatBrackets,
+		apiquery.ArrayQueryFormatBrackets,
+		ApplicationJSON,
+		false,
+	)
+	if err != nil {
+		return err
+	}
+
+	params := anthropic.BetaBedrockSessionEventSendParams{}
+
+	var res []byte
+	options = append(options, option.WithResponseBodyInto(&res))
+	_, err = client.Beta.Bedrock.Sessions.Events.Send(
+		ctx,
+		cmd.Value("session-id").(string),
+		params,
+		options...,
+	)
+	if err != nil {
+		return err
+	}
+
+	obj := gjson.ParseBytes(res)
+	format := cmd.Root().String("format")
+	explicitFormat := cmd.Root().IsSet("format")
+	transform := cmd.Root().String("transform")
+	return ShowJSON(obj, ShowJSONOpts{
+		ExplicitFormat: explicitFormat,
+		Format:         format,
+		RawOutput:      cmd.Root().Bool("raw-output"),
+		Title:          "beta:bedrock:sessions:events send",
+		Transform:      transform,
+	})
+}
+
+func handleBetaBedrockSessionsEventsStream(ctx context.Context, cmd *cli.Command) error {
+	client := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
+	unusedArgs := cmd.Args().Slice()
+	if !cmd.IsSet("session-id") && len(unusedArgs) > 0 {
+		cmd.Set("session-id", unusedArgs[0])
+		unusedArgs = unusedArgs[1:]
+	}
+	if len(unusedArgs) > 0 {
+		return fmt.Errorf("Unexpected extra arguments: %v", unusedArgs)
+	}
+
+	options, err := flagOptions(
+		cmd,
+		apiquery.NestedQueryFormatBrackets,
+		apiquery.ArrayQueryFormatBrackets,
+		EmptyBody,
+		false,
+	)
+	if err != nil {
+		return err
+	}
+
+	params := anthropic.BetaBedrockSessionEventStreamParams{}
+
+	format := "explore"
+	explicitFormat := cmd.Root().IsSet("format")
+	if explicitFormat {
+		format = cmd.Root().String("format")
+	}
+	transform := cmd.Root().String("transform")
+	stream := client.Beta.Bedrock.Sessions.Events.StreamEvents(
+		ctx,
+		cmd.Value("session-id").(string),
+		params,
+		options...,
+	)
+	maxItems := int64(-1)
+	if cmd.IsSet("max-items") {
+		maxItems = cmd.Value("max-items").(int64)
+	}
+	return ShowJSONIterator(stream, maxItems, ShowJSONOpts{
+		ExplicitFormat: explicitFormat,
+		Format:         format,
+		RawOutput:      cmd.Root().Bool("raw-output"),
+		Title:          "beta:bedrock:sessions:events stream",
+		Transform:      transform,
+	})
+}
