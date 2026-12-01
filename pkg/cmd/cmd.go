@@ -1328,6 +1328,103 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:bedrock:agents",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockAgentsCreate,
+					&betaBedrockAgentsRetrieve,
+					&betaBedrockAgentsUpdate,
+					&betaBedrockAgentsList,
+					&betaBedrockAgentsArchive,
+				},
+			},
+			{
+				Name:     "beta:bedrock:agents:versions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockAgentsVersionsList,
+				},
+			},
+			{
+				Name:     "beta:bedrock:sessions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockSessionsCreate,
+					&betaBedrockSessionsRetrieve,
+					&betaBedrockSessionsUpdate,
+					&betaBedrockSessionsList,
+					&betaBedrockSessionsDelete,
+					&betaBedrockSessionsArchive,
+				},
+			},
+			{
+				Name:     "beta:bedrock:sessions:events",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockSessionsEventsList,
+					&betaBedrockSessionsEventsSend,
+					&betaBedrockSessionsEventsStream,
+				},
+			},
+			{
+				Name:     "beta:bedrock:sessions:threads",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockSessionsThreadsRetrieve,
+					&betaBedrockSessionsThreadsList,
+					&betaBedrockSessionsThreadsArchive,
+				},
+			},
+			{
+				Name:     "beta:bedrock:sessions:threads:events",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockSessionsThreadsEventsList,
+					&betaBedrockSessionsThreadsEventsStream,
+				},
+			},
+			{
+				Name:     "beta:bedrock:memory-stores",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockMemoryStoresCreate,
+					&betaBedrockMemoryStoresRetrieve,
+					&betaBedrockMemoryStoresUpdate,
+					&betaBedrockMemoryStoresList,
+					&betaBedrockMemoryStoresDelete,
+					&betaBedrockMemoryStoresArchive,
+				},
+			},
+			{
+				Name:     "beta:bedrock:memory-stores:memories",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockMemoryStoresMemoriesCreate,
+					&betaBedrockMemoryStoresMemoriesRetrieve,
+					&betaBedrockMemoryStoresMemoriesUpdate,
+					&betaBedrockMemoryStoresMemoriesList,
+					&betaBedrockMemoryStoresMemoriesDelete,
+				},
+			},
+			{
+				Name:     "beta:bedrock:memory-stores:memory-versions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockMemoryStoresMemoryVersionsRetrieve,
+					&betaBedrockMemoryStoresMemoryVersionsList,
+					&betaBedrockMemoryStoresMemoryVersionsRedact,
+				},
+			},
+			{
 				Name:            "@manpages",
 				Usage:           "Generate documentation for 'man'",
 				UsageText:       "ant @manpages [-o ant.1] [--gzip]",

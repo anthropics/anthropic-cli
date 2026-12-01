@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/apischema"
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,6 +34,20 @@ resources:
 
 	require.True(t, ok)
 	assert.True(t, change.IsSensitive("resources"))
+}
+
+func TestAnotherResourceOfTypeAgentDoesNotDescribeAnAgent(t *testing.T) {
+	apischema.Resources["beta.other.agents"] = apischema.Resource{
+		Type:   "agent",
+		Fields: []apischema.Field{{Path: "token", InCreate: true}},
+	}
+	t.Cleanup(func() { delete(apischema.Resources, "beta.other.agents") })
+	h := newHarness(t, map[string]string{"agents/a.md": "---\nmodel: m\ntoken: t\n---\na\n"})
+
+	change, ok := h.plan().Change("./agents/a.md")
+
+	require.True(t, ok)
+	assert.False(t, change.IsSensitive("token"))
 }
 
 func TestAChangedTimestampIsNotDrift(t *testing.T) {

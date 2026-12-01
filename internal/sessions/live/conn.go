@@ -10,9 +10,9 @@
 // (an agent.message still receiving deltas).
 //
 // conn.go holds the Conn, its consumer contract and the sources it follows,
-// follow.go the loop that keeps it attached, order.go the display order,
-// preview.go the streaming previews, send.go the writes, and threads.go the
-// multi-thread fan-out.
+// api.go the API calls on each platform, follow.go the loop that keeps it
+// attached, order.go the display order, preview.go the streaming previews,
+// send.go the writes, and threads.go the multi-thread fan-out.
 package live
 
 import (
@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/packages/pagination"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/ssestream"
 )
 
@@ -77,9 +76,8 @@ type Update struct {
 // Conn follows one event log, the session's own or one thread's, and
 // publishes it as Snapshot() plus Updates().
 type Conn struct {
-	client    anthropic.Client
-	sessionID string
-	src       source
+	api SessionService
+	src source
 
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -116,7 +114,7 @@ type streamEvent = anthropic.BetaManagedAgentsStreamSessionEventsUnion
 // source is the event log a Conn follows: the session's own, or one thread's.
 type source struct {
 	// list pages the log.
-	list               func(ctx context.Context, newestFirst bool) *pagination.PageCursorAutoPager[Event]
+	list               func(ctx context.Context, newestFirst bool) pager[Event]
 	canListNewestFirst bool
 	// stream tails the log. It returns once the SSE subscription (with
 	// agent.message deltas) is established, so events processed after that
@@ -153,48 +151,24 @@ func subscribe[T any](ctx context.Context, sse *ssestream.Stream[T], toFrame fun
 	}, nil
 }
 
-// Asks the API for event deltas.
-const deltasBeta anthropic.AnthropicBeta = "managed-agents-vnext"
-
-var messageDeltas = []anthropic.BetaManagedAgentsDeltaType{anthropic.BetaManagedAgentsDeltaTypeAgentMessage}
-
 // Open loads the session synchronously so callers fail fast on a bad id or
 // credentials; backfill and streaming then proceed in the background. The
 // Conn lives until ctx is done or Close is called — pass the command's root
 // context so Ctrl-C tears it down.
-func Open(ctx context.Context, client anthropic.Client, sessionID string) (*Conn, error) {
-	sess, err := client.Beta.Sessions.Get(ctx, sessionID, anthropic.BetaSessionGetParams{})
+func Open(ctx context.Context, api SessionService) (*Conn, error) {
+	sess, err := api.session(ctx)
 	if err != nil {
 		return nil, err
 	}
-	events := client.Beta.Sessions.Events
-	c := newConn(ctx, client, sessionID, source{
-		list: func(ctx context.Context, newestFirst bool) *pagination.PageCursorAutoPager[Event] {
-			order := anthropic.BetaSessionEventListParamsOrderAsc
-			if newestFirst {
-				order = anthropic.BetaSessionEventListParamsOrderDesc
-			}
-			return events.ListAutoPaging(ctx, sessionID, anthropic.BetaSessionEventListParams{Order: order})
-		},
-		canListNewestFirst: true,
-		stream: func(ctx context.Context) (subscription, error) {
-			sse := events.StreamEvents(ctx, sessionID, anthropic.BetaSessionEventStreamParams{
-				EventDeltas: messageDeltas,
-				Betas:       []anthropic.AnthropicBeta{deltasBeta},
-			})
-			return subscribe(ctx, sse, func(frame streamEvent) streamEvent { return frame })
-		},
-		primary: true,
-	})
+	c := newConn(ctx, api, source{list: api.events, canListNewestFirst: true, stream: api.stream, primary: true})
 	c.session, c.sessionAsOf = *sess, sess.UpdatedAt
 	go c.run()
 	return c, nil
 }
 
-func newConn(ctx context.Context, client anthropic.Client, sessionID string, src source) *Conn {
+func newConn(ctx context.Context, api SessionService, src source) *Conn {
 	c := &Conn{
-		client:    client,
-		sessionID: sessionID,
+		api:       api,
 		src:       src,
 		done:      make(chan struct{}),
 		updates:   make(chan Update, 256),

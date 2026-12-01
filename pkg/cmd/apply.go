@@ -35,7 +35,8 @@ var applyCommand = cli.Command{
 
 Reconciles agents, skills, environments, memory stores, vaults and deployments
 declared in local files against the Claude Developer Platform, then records what
-it did in claude-lock.json.
+it did in claude-lock.json. On Amazon Bedrock, it reconciles agents and memory
+stores.
 
 With no paths, apply reconciles everything already tracked in the lockfile.
 Naming a path adds it to the lockfile and reconciles it, along with everything
@@ -94,7 +95,12 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	registry := claude.Registry()
+	// Comes first: it reads a credential piped on stdin, which bedrockInUse counts.
+	sdk := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
+	registry, newClient := claude.Registry(), claude.NewClient
+	if bedrockInUse(cmd) {
+		registry, newClient = claude.BedrockRegistry(), claude.NewBedrockClient
+	}
 
 	lock, err := loadApplyLockfile(registry, cmd)
 	if err != nil {
@@ -109,7 +115,6 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 	}
 	interactive := !cmd.Bool("yes") && !cmd.Bool("dry-run") && canPrompt(isTerminal(os.Stdout), isInputPiped()) == nil
 
-	sdk := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
 	origin, err := identifyOrigin(ctx, cmd, sdk, lock)
 	if err != nil {
 		return err
@@ -170,7 +175,7 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 		return fmt.Errorf("no resources found; nothing to apply")
 	}
 
-	client := claude.NewClient(sdk, applyRequestOptions(cmd)...)
+	client := newClient(sdk, applyRequestOptions(cmd)...)
 
 	planner := &core.Planner{
 		Registry: registry,
@@ -275,6 +280,10 @@ func loadApplyLockfile(registry *core.Registry, cmd *cli.Command) (*core.Lockfil
 // keeps the answer right for API keys and tokens no profile describes.
 func identifyOrigin(ctx context.Context, cmd *cli.Command, sdk anthropic.Client, lock *core.Lockfile) (core.Origin, error) {
 	origin := core.Origin{BaseURL: currentBaseURL(cmd)}
+	if bedrockInUse(cmd) {
+		// Bedrock has no route to ask.
+		return origin, nil
+	}
 	if org, ws, err := claude.WhoAmI(ctx, sdk); err == nil {
 		origin.OrganizationID, origin.WorkspaceID = org, ws
 	} else if o := lock.Origin; o != nil && (o.OrganizationID != "" || o.WorkspaceID != "") {
@@ -287,9 +296,9 @@ func identifyOrigin(ctx context.Context, cmd *cli.Command, sdk anthropic.Client,
 	return origin, nil
 }
 
-// currentBaseURL resolves the API host by the client's own precedence: the
-// Google Cloud, AWS or Foundry tier's own host when that tier is in use, else
-// flag, then environment, then the profile in use, then the SDK default.
+// currentBaseURL resolves the API host by the client's own precedence: a cloud
+// tier's own host when that tier is in use, else flag, then environment, then
+// the profile in use, then the SDK default.
 func currentBaseURL(cmd *cli.Command) string {
 	if googleCloudInUse(cmd) {
 		return googleCloudFromRoot(cmd.Root()).host()
@@ -299,6 +308,9 @@ func currentBaseURL(cmd *cli.Command) string {
 	}
 	if foundryInUse(cmd) {
 		return foundryFromRoot(cmd.Root()).host()
+	}
+	if bedrockInUse(cmd) {
+		return bedrockFromRoot(cmd.Root()).controlPlaneHost()
 	}
 	if flag := cmd.String("base-url"); flag != "" {
 		return flag
@@ -312,10 +324,9 @@ func currentBaseURL(cmd *cli.Command) string {
 	return defaultBaseURL
 }
 
-// profileInUse returns the active profile's config only when that profile is
-// what requests will authenticate with — by the client's own precedence, an
-// API key, auth token, complete federation config, or Google Cloud, AWS or
-// Foundry settings from flags or the environment win over an implicit profile.
+// profileInUse returns the active profile's config only when requests will
+// authenticate with it: an API key, an auth token, complete federation config
+// or a cloud tier's settings win over an implicit profile.
 func profileInUse(cmd *cli.Command) *config.Config {
 	cfg, explicit := loadProfileIfUsable(cmd)
 	root := cmd.Root()
@@ -329,7 +340,7 @@ func profileInUse(cmd *cli.Command) *config.Config {
 		return cfg
 	case fed.AnySet() && len(fed.Missing()) == 0:
 		return nil
-	case googleCloudFromRoot(root).AnySet(), awsFromRoot(root).AnySet(), foundryFromRoot(root).AnySet():
+	case googleCloudFromRoot(root).AnySet(), awsFromRoot(root).AnySet(), foundryFromRoot(root).AnySet(), bedrockFromRoot(root).AnySet():
 		return nil
 	}
 	return cfg
@@ -372,6 +383,19 @@ func foundryInUse(cmd *cli.Command) bool {
 	_, apiKeySet := directCredential("api-key")
 	_, authTokenSet := directCredential("auth-token")
 	if apiKeySet || authTokenSet || !foundryFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() || awsFromRoot(root).AnySet() {
+		return false
+	}
+	if cfg, explicit := loadProfileIfUsable(cmd); cfg != nil && explicit {
+		return false
+	}
+	return !federationFromRoot(root).AnySet()
+}
+
+func bedrockInUse(cmd *cli.Command) bool {
+	root := cmd.Root()
+	_, apiKeySet := directCredential("api-key")
+	_, authTokenSet := directCredential("auth-token")
+	if apiKeySet || authTokenSet || !bedrockFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() || awsFromRoot(root).AnySet() || foundryFromRoot(root).AnySet() {
 		return false
 	}
 	if cfg, explicit := loadProfileIfUsable(cmd); cfg != nil && explicit {
@@ -425,6 +449,10 @@ func describeOrigin(cmd *cli.Command, o core.Origin) render.OriginSummary {
 		c.Credentials = "Foundry (Entra ID token)"
 	case foundryInUse(cmd):
 		c.Credentials = "Foundry (API key)"
+	case bedrockInUse(cmd) && bedrockFromRoot(root).APIKey != "":
+		c.Credentials = "Bedrock (API key)"
+	case bedrockInUse(cmd):
+		c.Credentials = "Bedrock (AWS credential chain)"
 	default:
 		c.Credentials = "workload identity federation"
 	}

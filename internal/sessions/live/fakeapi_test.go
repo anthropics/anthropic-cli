@@ -39,7 +39,8 @@ func (s *stream) end() { close(s.done) }
 // fakeAPI serves the slice of the Sessions API that Conn and Threads use, for
 // one session, over real HTTP; client is an SDK client pointed at it.
 type fakeAPI struct {
-	client anthropic.Client
+	client   anthropic.Client
+	platform func(anthropic.Client, string) SessionService
 
 	mu             sync.Mutex
 	session        string            // GET session body
@@ -64,7 +65,7 @@ type fakeAPI struct {
 }
 
 func newFakeAPI(t *testing.T, history ...Event) *fakeAPI {
-	f := &fakeAPI{session: `{"id":"sesn_1"}`, history: history, streams: make(chan *stream, 4)}
+	f := &fakeAPI{platform: FirstParty, session: `{"id":"sesn_1"}`, history: history, streams: make(chan *stream, 4)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -241,7 +242,7 @@ func (f *fakeAPI) count(prefix string) int {
 	return n
 }
 
-func rawList[T interface{ RawJSON() string }](items []T) string {
+func rawList[T hasRawJSON](items []T) string {
 	raw := make([]string, len(items))
 	for i, it := range items {
 		raw[i] = it.RawJSON()

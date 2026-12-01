@@ -132,6 +132,16 @@ func assertSigV4Request(t *testing.T, req *http.Request, region, workspaceID str
 	assert.Equal(t, "aws-external-anthropic."+region+".api.aws", req.URL.Host)
 	assert.Equal(t, "/v1/models", req.URL.Path)
 	assert.Equal(t, []string{workspaceID}, req.Header.Values("anthropic-workspace-id"))
+	signed := assertSigV4(t, req, region, "aws-external-anthropic")
+	assert.Contains(t, signed, "host")
+	assert.Contains(t, signed, "x-amz-date")
+	assert.Contains(t, signed, "anthropic-workspace-id")
+}
+
+// assertSigV4 checks the request is signed for the service with the fake key
+// and carries no Anthropic credential. It returns the signed headers' names.
+func assertSigV4(t *testing.T, req *http.Request, region, service string) []string {
+	t.Helper()
 	assert.NotEmpty(t, req.Header.Get("X-Amz-Date"))
 	assert.Empty(t, req.Header.Get("x-api-key"))
 
@@ -139,11 +149,8 @@ func assertSigV4Request(t *testing.T, req *http.Request, region, workspaceID str
 	require.NotNil(t, m, "Authorization %q", req.Header.Get("Authorization"))
 	assert.Equal(t, fakeAWSAccessKey, m[1])
 	assert.Equal(t, region, m[2])
-	assert.Equal(t, "aws-external-anthropic", m[3])
-	signed := strings.Split(m[4], ";")
-	assert.Contains(t, signed, "host")
-	assert.Contains(t, signed, "x-amz-date")
-	assert.Contains(t, signed, "anthropic-workspace-id")
+	assert.Equal(t, service, m[3])
+	return strings.Split(m[4], ";")
 }
 
 // TestAWSTier pins when the AWS credential tier is selected and what it

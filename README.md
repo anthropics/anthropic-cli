@@ -119,6 +119,23 @@ The CLI doesn't refresh the token, so set it again when it expires.
 
 `--foundry-resource` also sets the resource, and `--foundry-api-key-stdin` and `--foundry-auth-token-stdin` read the key or the token from standard input. A key, a token or `--foundry-resource` selects Foundry; `ANTHROPIC_FOUNDRY_RESOURCE` on its own doesn't, since a Claude Code setup can export it with no key or token. When both a key and a token are set, the piped one is used; when both come from the environment, the token is used, as in Claude Code, and the CLI prints a note. `ANTHROPIC_API_KEY`, an auth token, a profile named with `--profile`, Google Cloud settings and AWS settings take precedence, and `ant auth status` shows which is in use. Foundry credentials are sent only to your resource, so `--base-url` and `ANTHROPIC_BASE_URL` are not used. `ANTHROPIC_CUSTOM_HEADERS` is not applied either. To send requests to another URL, set `--foundry-base-url` (`ANTHROPIC_FOUNDRY_BASE_URL`) in place of the resource, and include the `/anthropic` path. [Claude in Microsoft Foundry](https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry) lists the features available there. `ant beta:worker` is not supported on Foundry.
 
+### Amazon Bedrock
+
+Name your region. The CLI then sends requests to Amazon Bedrock in that region, signed with your AWS credentials:
+
+```sh
+export ANTHROPIC_BEDROCK_REGION=us-east-1
+ant beta:bedrock:agents list
+```
+
+`--bedrock-region` also sets the region. Nothing else selects Bedrock: `AWS_REGION`, `AWS_PROFILE` and `AWS_BEARER_TOKEN_BEDROCK` on their own don't, since AWS machines set them for other tools. Any credentials the AWS default credential chain finds are used, including `AWS_PROFILE`, environment keys and an IAM role. If `AWS_BEARER_TOKEN_BEDROCK` is set, the CLI sends its value as a bearer token instead of signing requests, so unset it to sign with AWS credentials. `ANTHROPIC_API_KEY`, an auth token, a profile named with `--profile`, Google Cloud settings, AWS settings and Foundry settings take precedence, and `ant auth status` shows which is in use.
+
+The `beta:bedrock:*` commands go to `https://bedrock.{region}.amazonaws.com/anthropic`. They run only on Bedrock: when other credentials are in use, they stop before sending anything and name those credentials. The one exception is `--base-url` on the command line, with credentials that are sent there. Other commands go to `https://bedrock-runtime.{region}.amazonaws.com`, which serves `ant messages create`; `--model` takes a Bedrock model ID there, such as `us.anthropic.claude-sonnet-5-5`. `--workspace-id` (`ANTHROPIC_WORKSPACE_ID`) is still sent as the `anthropic-workspace-id` header.
+
+AWS credentials are sent only to Bedrock, so `--base-url` and `ANTHROPIC_BASE_URL` are not used. `ANTHROPIC_CUSTOM_HEADERS` is not applied either. To send requests to another URL, set `--bedrock-base-url` (`ANTHROPIC_BEDROCK_BASE_URL`). It replaces both URLs and is used exactly as given, so include the `/anthropic` path if the `beta:bedrock:*` commands need it there. `ant beta:worker` is not supported on Bedrock. To attach to a session there, run `ant beta:bedrock:sessions connect` in place of `ant beta:sessions connect`.
+
+`ant apply` manages agents and memory stores on Bedrock, from the same files as elsewhere, and sends its requests where the `beta:bedrock:*` commands go. It stops at a skill, an environment, a vault or a deployment, which Bedrock doesn't have.
+
 ## Requirements
 
 macOS, Linux, or Windows.

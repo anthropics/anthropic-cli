@@ -1,0 +1,3 @@
+feat(auth): sign in to Amazon Bedrock with --bedrock-region
+
+`--bedrock-region` (`ANTHROPIC_BEDROCK_REGION`) sends requests to Amazon Bedrock in that region, signed with the credentials the AWS default credential chain finds. If `AWS_BEARER_TOKEN_BEDROCK` is set, its value is sent as a bearer token and requests aren't signed. The `beta:bedrock:*` commands require the region, and with it `ant messages create` goes to Amazon Bedrock too. `ANTHROPIC_API_KEY`, an auth token, a profile named with `--profile`, federation, and Google Cloud, AWS and Foundry settings take precedence, and `ant auth status` shows which is in use. `--bedrock-base-url` (`ANTHROPIC_BEDROCK_BASE_URL`) sends requests to another URL.

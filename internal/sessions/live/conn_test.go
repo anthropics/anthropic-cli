@@ -70,7 +70,7 @@ func tune[T any](t *testing.T, tunable *T, value T) {
 
 func openConn(t *testing.T, api *fakeAPI) *Conn {
 	t.Helper()
-	c, err := Open(context.Background(), api.client, "sesn_1")
+	c, err := Open(context.Background(), api.platform(api.client, "sesn_1"))
 	require.NoError(t, err)
 	t.Cleanup(c.Close)
 	return c
@@ -176,7 +176,7 @@ func TestBackfillDoesNotRegressSession(t *testing.T) {
 func TestCloseStopsEverything(t *testing.T) {
 	api := newFakeAPI(t, event("e1", "user.message", 1))
 	api.streams <- newStream()
-	c, err := Open(context.Background(), api.client, "sesn_1")
+	c, err := Open(context.Background(), FirstParty(api.client, "sesn_1"))
 	require.NoError(t, err)
 	done := make(chan struct{})
 	go func() {

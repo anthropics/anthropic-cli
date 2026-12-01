@@ -113,10 +113,13 @@ func (srv *server) serveIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	srv.removeRedirectFile()
+	fields := map[string]string{"eventsURL": "/events", "sendURL": "/send", "token": srv.token}
+	// The viewer shows its Console link whenever the key is present.
+	if srv.consoleURL != "" {
+		fields["consoleURL"] = srv.consoleURL
+	}
 	// json.Marshal escapes <, > and & so the config cannot close its <script>.
-	config, _ := json.Marshal(map[string]string{
-		"eventsURL": "/events", "sendURL": "/send", "token": srv.token, "consoleURL": srv.consoleURL,
-	})
+	config, _ := json.Marshal(fields)
 	configScript := append(append([]byte(`<script type="application/json" id="session-viewer-config">`), config...), []byte("</script>"+stashScript)...)
 	page := bytes.Replace(srv.page, []byte(configMarker), configScript, 1)
 	page = bytes.ReplaceAll(page, []byte(nonceMarker), []byte(nonce))

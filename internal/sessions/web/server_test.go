@@ -98,6 +98,7 @@ func TestIndexHandsOutTokenOnlyForUnspentBootCode(t *testing.T) {
 	assert.NotContains(t, body, configMarker)
 	assert.Contains(t, body, `id="session-viewer-config"`)
 	assert.Contains(t, body, `"token":"`+srv.token+`"`)
+	assert.Contains(t, body, `"consoleURL":"https://console/x"`)
 	assert.Contains(t, body, `sessionStorage.setItem("session-viewer-token"`, "token is parked per-origin and the URL scrubbed")
 	assert.Contains(t, body, `history.replaceState(null,"","/")`)
 	cspHeader := resp.Header.Get("Content-Security-Policy")
@@ -112,6 +113,15 @@ func TestIndexHandsOutTokenOnlyForUnspentBootCode(t *testing.T) {
 	resp, err = http.Get(ts.URL + "/?boot=" + bootCode)
 	require.NoError(t, err)
 	assert.NotContains(t, readBody(t, resp), srv.token, "a spent boot code must not yield the token again")
+}
+
+func TestIndexConfigLeavesOutAnEmptyConsoleURL(t *testing.T) {
+	srv, _, ts := newTestServer(t)
+	srv.consoleURL = ""
+
+	page := get(t, ts.URL+"/?boot="+srv.newBootCode())
+
+	assert.NotContains(t, page, "consoleURL")
 }
 
 func TestEventsStreamSnapshotThenLiveFrames(t *testing.T) {

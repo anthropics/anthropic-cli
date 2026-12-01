@@ -67,26 +67,16 @@ func (c *Conn) send(ctx context.Context, ev anthropic.BetaManagedAgentsEventPara
 	return err
 }
 
-// post returns the server's echo of the accepted event: id assigned, not yet
-// processed.
-func (c *Conn) post(ctx context.Context, ev anthropic.BetaManagedAgentsEventParamsUnion) ([]anthropic.BetaManagedAgentsSendSessionEventsDataUnion, error) {
+func (c *Conn) post(ctx context.Context, ev anthropic.BetaManagedAgentsEventParamsUnion) ([]Event, error) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	res, err := c.client.Beta.Sessions.Events.Send(ctx, c.sessionID, anthropic.BetaSessionEventSendParams{
-		Events: []anthropic.BetaManagedAgentsEventParamsUnion{ev},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return res.Data, nil
+	return c.api.send(ctx, anthropic.BetaSessionEventSendParams{Events: []anthropic.BetaManagedAgentsEventParamsUnion{ev}})
 }
 
-// ingestEchoes takes the echo union, the event union under a different Go type.
-func (c *Conn) ingestEchoes(echoes []anthropic.BetaManagedAgentsSendSessionEventsDataUnion) {
+func (c *Conn) ingestEchoes(echoes []Event) {
 	for _, echo := range echoes {
-		var ev Event
-		if json.Unmarshal([]byte(echo.RawJSON()), &ev) == nil && ev.ID != "" {
-			c.ingest(ev)
+		if echo.ID != "" {
+			c.ingest(echo)
 		}
 	}
 }
