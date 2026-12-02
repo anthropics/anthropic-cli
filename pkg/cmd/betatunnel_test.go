@@ -13,7 +13,7 @@ func TestBetaTunnelsCreate(t *testing.T) {
 			t,
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:tunnels", "create",
-			"--display-name", "x",
+			"--display-name", "Internal MCP servers",
 			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
@@ -21,7 +21,7 @@ func TestBetaTunnelsCreate(t *testing.T) {
 
 	t.Run("piping data", func(t *testing.T) {
 		// Test piping YAML data over stdin
-		pipeData := []byte("display_name: x")
+		pipeData := []byte("display_name: Internal MCP servers")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),

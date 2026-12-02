@@ -15,7 +15,7 @@ func TestBetaOrganizationClaudeTagSlackChannelsCreate(t *testing.T) {
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:claude-tag:slack-channels", "create",
 			"--slack", "{channel_id: C0456EFGH, workspace_id: T0123ABCD}",
-			"--settings", "{enabled: true, environment_id: x, guest_policy: {type: allow}, instructions: instructions, model: x, reply_mode: {type: automatic}}",
+			"--settings", "{enabled: true, environment_id: x, guest_policy: {type: allow}, instructions: Keep replies short., model: x, reply_mode: {type: automatic}}",
 			"--beta", "computer-use-2024-10-22",
 		)
 	})
@@ -34,7 +34,7 @@ func TestBetaOrganizationClaudeTagSlackChannelsCreate(t *testing.T) {
 			"--settings.enabled=true",
 			"--settings.environment-id", "x",
 			"--settings.guest-policy", "{type: allow}",
-			"--settings.instructions", "instructions",
+			"--settings.instructions", "Keep replies short.",
 			"--settings.model", "x",
 			"--settings.reply-mode", "{type: automatic}",
 			"--beta", "computer-use-2024-10-22",
@@ -52,7 +52,7 @@ func TestBetaOrganizationClaudeTagSlackChannelsCreate(t *testing.T) {
 			"  environment_id: x\n" +
 			"  guest_policy:\n" +
 			"    type: allow\n" +
-			"  instructions: instructions\n" +
+			"  instructions: Keep replies short.\n" +
 			"  model: x\n" +
 			"  reply_mode:\n" +
 			"    type: automatic\n")
