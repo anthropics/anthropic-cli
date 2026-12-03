@@ -103,6 +103,7 @@ func jaroWinkler(a, b string) float64 {
 func suggestCommand(commands []*cli.Command, provided string) string {
 	distance := 0.0
 	var lineage []*cli.Command
+	var subcommands []*cli.Command
 	for _, command := range commands {
 		for _, name := range command.Names() {
 			newDistance := jaroWinkler(name, provided)
@@ -111,6 +112,14 @@ func suggestCommand(commands []*cli.Command, provided string) string {
 				lineage = command.Lineage()
 			}
 		}
+		for _, subcommand := range command.Commands {
+			if subcommand.HasName(provided) {
+				subcommands = append(subcommands, subcommand)
+			}
+		}
+	}
+	if len(subcommands) == 1 {
+		lineage = subcommands[0].Lineage()
 	}
 
 	var parts []string
