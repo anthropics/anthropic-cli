@@ -2,10 +2,15 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
@@ -225,4 +230,63 @@ func TestProfileSetOrgClearsWorkspace(t *testing.T) {
 		require.NoError(t, json.Unmarshal(mustRead(t, config.ProfilePath(dir, "p2")), &m))
 		assert.Equal(t, "wrkspc-x", m["workspace_id"], "an unchanged org must not clear the workspace")
 	})
+}
+
+// TestMissingProfile runs the real binary, because getDefaultRequestOptions
+// exits the process.
+func TestMissingProfile(t *testing.T) {
+	const missing = "profile \"nosuch\" doesn't exist. Run `ant auth login --profile nosuch` to create it\n"
+	for _, tc := range []struct {
+		name       string
+		env        map[string]string
+		argv       []string
+		wantStderr string
+	}{
+		{name: "--profile", argv: []string{"--profile", "nosuch", "models", "list"}, wantStderr: missing},
+		{name: "--profile after the subcommand", argv: []string{"models", "list", "--profile", "nosuch"}, wantStderr: missing},
+		{name: "ANTHROPIC_PROFILE", env: map[string]string{"ANTHROPIC_PROFILE": "nosuch"}, argv: []string{"models", "list"}, wantStderr: missing},
+		{
+			name: "other credential sources", argv: []string{"--profile", "nosuch", "models", "list"},
+			env:        map[string]string{"ANTHROPIC_FEDERATION_RULE_ID": "fdrl_x", "ANTHROPIC_GOOGLE_CLOUD_PROJECT": "p"},
+			wantStderr: missing,
+		},
+		{
+			name: "control characters", argv: []string{"--profile", "no\x1b[2Ksuch", "models", "list"},
+			wantStderr: "profile \"no\\x1b[2Ksuch\" doesn't exist. Run `ant auth login --profile no\\x1b[2Ksuch` to create it\n",
+		},
+		{
+			name: "ANTHROPIC_PROFILE and an API key", argv: []string{"models", "list"},
+			env: map[string]string{"ANTHROPIC_PROFILE": "nosuch", "ANTHROPIC_API_KEY": "sk-env"},
+		},
+		{name: "empty ANTHROPIC_PROFILE", env: map[string]string{"ANTHROPIC_PROFILE": ""}, argv: []string{"models", "list"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearCredentialEnv(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"data":[],"has_more":false,"first_id":null,"last_id":null}`)
+			}))
+			defer srv.Close()
+			cmd := exec.Command("go", append([]string{"run", "./cmd/ant", "--base-url", srv.URL}, tc.argv...)...)
+			cmd.Dir = "../.."
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+
+			err := cmd.Run()
+
+			if tc.wantStderr == "" {
+				require.NoError(t, err, "%s", stderr.String())
+				assert.EqualValues(t, 1, requests.Load())
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, tc.wantStderr+"exit status 1\n", stderr.String())
+			assert.Zero(t, requests.Load())
+		})
+	}
 }

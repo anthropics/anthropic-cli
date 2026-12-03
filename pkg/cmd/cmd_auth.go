@@ -712,6 +712,8 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		credWinner = 1
 	case authTokenSet:
 		credWinner = 2
+	case requireNamedProfile(c) != nil:
+		// Requests fail, whatever else is configured.
 	case profileTokenPresent && profileExplicit:
 		credWinner = 3
 	case fedReady:

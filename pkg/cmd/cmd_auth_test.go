@@ -2127,6 +2127,11 @@ func TestAuthStatusProfileNotConfigured(t *testing.T) {
 	assert.Contains(t, out, "Active profile:  default")
 	assert.Contains(t, out, `profile "default" not configured`)
 	assert.Contains(t, out, "ant auth login")
+
+	out, err = runStatus(t, "--profile", "ghost", "--identity-token", "fake", "--federation-rule", "fdrl_x", "--organization-id", "org-x")
+	require.NoError(t, err)
+	assert.Contains(t, out, `profile "ghost" not configured`)
+	assert.NotContains(t, out, "(active) * Federation")
 }
 
 // TestAuthStatusCredentialsMissing covers a profile config that exists on

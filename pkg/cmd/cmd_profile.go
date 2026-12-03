@@ -51,14 +51,31 @@ func profileActivate(ctx context.Context, c *cli.Command) error {
 	}
 	name := c.Args().First()
 	dir := config.DefaultDir()
-	if _, err := os.Stat(config.ProfilePath(dir, name)); err != nil {
-		return fmt.Errorf("profile %q doesn't exist. Run `ant auth login --profile %s` to create it", name, name)
+	if err := requireProfile(dir, name); err != nil {
+		return err
 	}
 	if err := config.SetActiveProfile(dir, name); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "✓ Active profile set to %q.\n", name)
 	return nil
+}
+
+func requireProfile(dir, name string) error {
+	if _, err := os.Stat(config.ProfilePath(dir, name)); err != nil {
+		return fmt.Errorf("profile %q doesn't exist. Run `ant auth login --profile %s` to create it", name, name)
+	}
+	return nil
+}
+
+// requireNamedProfile fails if --profile or ANTHROPIC_PROFILE names a profile
+// that doesn't exist.
+func requireNamedProfile(c *cli.Command) error {
+	profile, dir := activeProfile(c)
+	if profile == "" || !profileIsExplicit(c) {
+		return nil
+	}
+	return requireProfile(dir, profile)
 }
 
 func profileList(ctx context.Context, c *cli.Command) error {

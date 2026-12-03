@@ -19,6 +19,7 @@ import (
 	"syscall"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/jsonview"
+	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/charmbracelet/lipgloss"
@@ -124,6 +125,11 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	if authTokenSet {
 		authTokenSrc = credentialSourceLabel(root, "auth-token")
 		envVar = credentialEnvVar(root, "auth-token")
+	}
+	if err := requireNamedProfile(root); err != nil && !apiKeySet && !authTokenSet {
+		// TODO: same os.Exit wart as the OAuth resolution failure below.
+		fmt.Fprintln(termsafe.Stderr, err)
+		os.Exit(1)
 	}
 	profile, _ := activeProfile(root)
 	sources := authSources(apiKeySrc, authTokenSrc, cfg != nil && profileExplicit, fedAnySet, gcAnySet, aw.AnySet(), fd.AnySet(), br.AnySet(), cfg != nil && !profileExplicit)
