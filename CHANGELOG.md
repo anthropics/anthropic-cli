@@ -1,5 +1,47 @@
 # Changelog
 
+## [2.16.0](https://github.com/anthropics/anthropic-cli/compare/v2.15.0...v2.16.0) (2026-12-03)
+
+### Features
+
+* **api:** add the beta analytics list of projects in the new projects experience
+* **cli:** add --color and --no-color flags
+* **worker:** add `--max-concurrent-calls` to `ant beta:worker poll` and `run`
+
+  With a value above 1, or a negative value for no limit, the tool calls of different session threads run in parallel. Calls still run one at a time by default.
+
+
+### Bug Fixes
+
+* **apply:** don't report a new top-level API field as a change made outside this config
+
+  `ant apply` refused to run without `--force` when the API started returning a new top-level field for a deployment, environment, vault or memory store. This happened once its `updated_at` had moved, as when a deployment is paused, and at once if its `claude-lock.json` entry was written before 2.7.0. A field that neither your version of `ant` nor your file has, and that wasn't there when `ant` last created or updated the resource, is now left out of the check.
+
+
+### Chores
+
+* bump go sdk to v2.18.0
+* **deps:** bump grpc to v1.83.2 and x/net to v0.62.0
+
+  With tracing on, at most 64 `BAGGAGE` members are sent, down from 180. A malformed member is now reported on stderr, and the valid ones are still sent.
+
+* **docs:** clarify what a federation rule's match must contain
+* **docs:** update example request bodies
+* **docs:** use example.com in example email addresses
+* **internal:** add this repository's review rules
+* **internal:** send tool calls from a test's fake session server the way the API does
+
+
+### Documentation
+
+* **api:** clarify that max_tokens applies to each model call
+* **api:** clarify when SCIM-provisioned RBAC groups can be changed
+
+
+### Build System
+
+* require Go 1.26.11 or later
+
 ## [2.15.0](https://github.com/anthropics/anthropic-cli/compare/v2.14.1...v2.15.0) (2026-12-01)
 
 ### Features
