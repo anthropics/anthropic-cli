@@ -177,7 +177,8 @@ type RequestContents struct {
 //
 // Inner flags (those with an outer flag) are also handled: if the outer flag's body path key exists in the
 // data map and contains a nested map with a key matching the inner flag's field (or aliases), the inner
-// flag is set from that nested value.
+// flag is set from that nested value, and the outer flag keeps the nested keys that have no inner flag. A value
+// given to the outer flag itself replaces the nested map.
 func ApplyStdinDataToFlags(cmd *cli.Command, data map[string]any) error {
 	bodyKeys := map[string]bool{}
 	for _, flag := range cmd.Flags {
@@ -193,8 +194,8 @@ func ApplyStdinDataToFlags(cmd *cli.Command, data map[string]any) error {
 
 		// Handle inner flags: look for their value nested under the outer flag's body path.
 		if inner, ok := flag.(HasOuterFlag); ok {
-			outer, outerOk := inner.GetOuterFlag().(InRequest)
-			if !outerOk || outer.GetBodyPath() == "" {
+			outer, outerOk := inner.GetOuterFlag().(outerFlag)
+			if !outerOk || outer.GetBodyPath() == "" || outer.Count() > 0 {
 				continue
 			}
 			nested, ok := data[outer.GetBodyPath()].(map[string]any)
@@ -260,6 +261,23 @@ func ApplyStdinDataToFlags(cmd *cli.Command, data map[string]any) error {
 		}
 	}
 
+	for _, flag := range cmd.Flags {
+		outer, ok := flag.(outerFlag)
+		if !ok || outer.Count() > 0 {
+			continue
+		}
+		fields, _ := flag.Get().(map[string]any)
+		if fields == nil {
+			continue
+		}
+		nested, _ := data[outer.GetBodyPath()].(map[string]any)
+		for key, val := range nested {
+			if _, found := fields[key]; !found {
+				fields[key] = val
+			}
+		}
+	}
+
 	// Runs last so that an unset flag can still take a key it shares with a flag set on the command line.
 	for _, flag := range cmd.Flags {
 		inReq, ok := flag.(InRequest)
@@ -276,6 +294,12 @@ func ApplyStdinDataToFlags(cmd *cli.Command, data map[string]any) error {
 		}
 	}
 	return nil
+}
+
+// outerFlag is a flag whose Count is above zero only if it was given a value itself, not through inner flags.
+type outerFlag interface {
+	InRequest
+	cli.Countable
 }
 
 func ExtractRequestContents(cmd *cli.Command) RequestContents {
