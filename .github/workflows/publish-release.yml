@@ -105,11 +105,20 @@ jobs:
       with:
         persist-credentials: false
 
+    # If the runner lacks the version in go.mod, its own Go fetches it and checks it against Go's
+    # checksum database. The binaries hold Go's path, so the path is the same either way.
     - name: Set up Go
-      uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
-      with:
-        go-version-file: "go.mod"
-        cache: false
+      run: |
+        version="$(sed -n 's/^go //p' go.mod)"
+        root="$RUNNER_TOOL_CACHE/go/$version/x64"
+        if [[ ! -e "$root" ]]; then
+          mkdir -p "${root%/*}"
+          toolchain="$(GOTOOLCHAIN="go$version" go env GOROOT)"
+          ln -s "$toolchain" "$root"
+        fi
+        echo "GOROOT=$root" >> "$GITHUB_ENV"
+        echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+        echo "$root/bin" >> "$GITHUB_PATH"
 
     - name: Make the completions and man pages
       run: bash ./scripts/build-docs
@@ -157,11 +166,20 @@ jobs:
         fetch-depth: 0
         persist-credentials: false
 
+    # If the runner lacks the version in go.mod, its own Go fetches it and checks it against Go's
+    # checksum database. The binaries hold Go's path, so the path is the same either way.
     - name: Set up Go
-      uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
-      with:
-        go-version-file: "go.mod"
-        cache: false
+      run: |
+        version="$(sed -n 's/^go //p' go.mod)"
+        root="$RUNNER_TOOL_CACHE/go/$version/x64"
+        if [[ ! -e "$root" ]]; then
+          mkdir -p "${root%/*}"
+          toolchain="$(GOTOOLCHAIN="go$version" go env GOROOT)"
+          ln -s "$toolchain" "$root"
+        fi
+        echo "GOROOT=$root" >> "$GITHUB_ENV"
+        echo "GOTOOLCHAIN=local" >> "$GITHUB_ENV"
+        echo "$root/bin" >> "$GITHUB_PATH"
 
     - name: Get the completions and man pages from the docs job
       uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
