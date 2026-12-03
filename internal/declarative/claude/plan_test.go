@@ -200,8 +200,9 @@ func TestOnceUpdatedAtHasMovedTheFingerprintDecides(t *testing.T) {
 		field   string
 		blocked int
 	}{
-		"with a server-set field":      {field: "status", blocked: 0},
-		"with a field that can be set": {field: "description", blocked: 1},
+		"with a server-set field":        {field: "status", blocked: 0},
+		"with a field the API has added": {field: "added_by_the_api", blocked: 0},
+		"with a field that can be set":   {field: "description", blocked: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, map[string]string{
@@ -221,6 +222,55 @@ func TestOnceUpdatedAtHasMovedTheFingerprintDecides(t *testing.T) {
 	}
 }
 
+func TestAFieldTheAPIAddsIsNotDriftForAnEntryWithNoStamp(t *testing.T) {
+	h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
+	h.apply()
+	entry := h.lock.Resources["./environments/e.yml"]
+	require.Empty(t, entry.Stamp)
+	h.client.objects[entry.ID]["added_by_the_api"] = "default"
+
+	plan := h.plan()
+
+	assert.False(t, plan.HasWork())
+}
+
+func TestAFieldTheSchemaLacksCountsOnceAnApplyHasRecordedIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value   string
+		blocked int
+	}{
+		"unchanged":        {value: "default", blocked: 0},
+		"edited elsewhere": {value: "from the console", blocked: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
+			h.apply()
+			environment := h.client.objects[h.lock.Resources["./environments/e.yml"].ID]
+			environment["added_by_the_api"] = "default"
+			require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/e.yml"), []byte("name: e\ndescription: d\n"), 0o644))
+			h.apply()
+			environment["added_by_the_api"] = tc.value
+
+			plan := h.plan()
+
+			assert.Len(t, plan.Blocked(), tc.blocked)
+		})
+	}
+}
+
+func TestAFieldTheSchemaLacksCountsOnceTheFileSetsIt(t *testing.T) {
+	h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
+	h.client.now = "2026-01-01T00:00:00Z"
+	h.apply()
+	environment := h.client.objects[h.lock.Resources["./environments/e.yml"].ID]
+	environment["updated_at"], environment["added_by_the_api"] = "2026-01-02T00:00:00Z", "from the console"
+	require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/e.yml"), []byte("name: e\nadded_by_the_api: from the file\n"), 0o644))
+
+	plan := h.plan()
+
+	assert.Len(t, plan.Blocked(), 1)
+}
+
 func TestAnUpdateRecordsTheUpdatedAtItAnswersWith(t *testing.T) {
 	h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
 	h.client.now = "2026-01-01T00:00:00Z"
@@ -228,7 +278,7 @@ func TestAnUpdateRecordsTheUpdatedAtItAnswersWith(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/e.yml"), []byte("name: e\ndescription: d\n"), 0o644))
 	h.client.now = "2026-01-02T00:00:00Z"
 	h.apply()
-	h.client.objects[h.lock.Resources["./environments/e.yml"].ID]["added_by_the_api"] = "default"
+	h.client.objects[h.lock.Resources["./environments/e.yml"].ID]["config"] = map[string]any{"added_by_the_api": "default"}
 
 	plan := h.plan()
 
@@ -248,7 +298,7 @@ func TestAnUnchangedEntryTakesTheServersUpdatedAtWhenTheLockfileIsSaved(t *testi
 			environment["updated_at"] = "2026-01-02T00:00:00Z"
 			require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/another.yml"), []byte("name: another\n"), 0o644))
 			h.apply()
-			environment["added_by_the_api"] = "default"
+			environment["config"] = map[string]any{"added_by_the_api": "default"}
 
 			plan := h.plan()
 

@@ -622,9 +622,9 @@ func guessExtension(data []byte) string {
 	}
 }
 
-// shouldUseColors is the only place that decides on color. An empty variable counts as unset, and FORCE_COLOR
-// (https://force-color.org) outranks NO_COLOR (https://no-color.org). FORCE_COLOR=0 and false turn color off, as in the
-// libraries that force-color.org lists.
+// shouldUseColors is the only place that decides on color. An empty variable counts as unset. FORCE_COLOR
+// (https://force-color.org) outranks --color and --no-color, which outrank NO_COLOR (https://no-color.org).
+// FORCE_COLOR=0 and false turn color off, as in the libraries that force-color.org lists.
 func shouldUseColors(w io.Writer) bool {
 	switch os.Getenv("FORCE_COLOR") {
 	case "":
@@ -633,14 +633,13 @@ func shouldUseColors(w io.Writer) bool {
 	default:
 		return true
 	}
+	if Command.IsSet("color") {
+		return Command.Bool("color")
+	}
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return false
 	}
 	return isTerminal(w)
-}
-
-func init() {
-	setLipGlossColorProfile()
 }
 
 // setLipGlossColorProfile keeps Lip Gloss, whose output goes to stdout, from deciding on color by its own rules.

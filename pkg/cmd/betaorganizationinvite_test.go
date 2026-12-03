@@ -13,7 +13,7 @@ func TestBetaOrganizationInvitesCreate(t *testing.T) {
 			t,
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:invites", "create",
-			"--email", "user@emaildomain.com",
+			"--email", "user@example.com",
 			"--role", "user",
 			"--rbac-group-id", "string",
 		)
@@ -22,7 +22,7 @@ func TestBetaOrganizationInvitesCreate(t *testing.T) {
 	t.Run("piping data", func(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
-			"email: user@emaildomain.com\n" +
+			"email: user@example.com\n" +
 			"role: user\n" +
 			"rbac_group_ids:\n" +
 			"  - string\n")

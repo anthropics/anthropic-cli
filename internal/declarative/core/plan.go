@@ -396,14 +396,15 @@ func detectDrift(change *Change) {
 		// this object. No signal is better than a false one.
 		return
 	}
-	current, err := hashBody(normalizeRemote(change.spec, remote))
-	if err != nil {
-		return
+	current := normalizeRemote(change.spec, remote)
+	// The API may have started returning a key since the entry was recorded.
+	for _, body := range []map[string]any{current, withoutUnknownKeys(change.spec, change.Desired, current)} {
+		if h, err := hashBody(body); err != nil || h == entry.RemoteHash {
+			return
+		}
 	}
-	if current != entry.RemoteHash {
-		change.Drift = true
-		change.Reasons = append(change.Reasons, "the server's copy no longer matches what the last apply left behind")
-	}
+	change.Drift = true
+	change.Reasons = append(change.Reasons, "the server's copy no longer matches what the last apply left behind")
 }
 
 // targetAfter predicts what a resource will look like once its change is

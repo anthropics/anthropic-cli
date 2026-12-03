@@ -14,7 +14,7 @@ func TestBetaAgentsCreate(t *testing.T) {
 			t,
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:agents", "create",
-			"--model", "claude-opus-5-5",
+			"--model", "{id: claude-opus-5-5, effort: high, inference_geo: inference_geo, speed: standard}",
 			"--name", "My First Agent",
 			"--description", "A general-purpose starter agent.",
 			"--execution-identity", "{role_arn: arn:aws:iam::228601553692:role/T, type: aws_role}",
@@ -38,7 +38,7 @@ func TestBetaAgentsCreate(t *testing.T) {
 			t,
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:agents", "create",
-			"--model", "claude-opus-5-5",
+			"--model", "{id: claude-opus-5-5, effort: high, inference_geo: inference_geo, speed: standard}",
 			"--name", "My First Agent",
 			"--description", "A general-purpose starter agent.",
 			"--execution-identity", "{role_arn: arn:aws:iam::228601553692:role/T, type: aws_role}",
@@ -58,7 +58,11 @@ func TestBetaAgentsCreate(t *testing.T) {
 	t.Run("piping data", func(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
-			"model: claude-opus-5-5\n" +
+			"model:\n" +
+			"  id: claude-opus-5-5\n" +
+			"  effort: high\n" +
+			"  inference_geo: inference_geo\n" +
+			"  speed: standard\n" +
 			"name: My First Agent\n" +
 			"description: A general-purpose starter agent.\n" +
 			"execution_identity:\n" +

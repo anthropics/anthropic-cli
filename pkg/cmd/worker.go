@@ -49,6 +49,7 @@ func workerPollCommandDef() *cli.Command {
 			&cli.StringFlag{Name: "workdir", Value: "."},
 			unrestrictedPathsFlag(),
 			&cli.DurationFlag{Name: "max-idle", Value: anthropic.DefaultMaxIdle, Usage: "stop this long after the session goes idle with stop_reason end_turn; 0 = no timeout"},
+			&cli.IntFlag{Name: "max-concurrent-calls", Value: 1, Usage: "how many tool calls of a session may run at once, at most one per session thread; 0 = the default, negative = no limit"},
 			&cli.StringFlag{Name: "log-format", Value: "text"},
 		},
 		Action:          handleWorkerPoll,
@@ -73,6 +74,7 @@ func workerRunCommandDef() *cli.Command {
 			&cli.StringFlag{Name: "workdir", Value: "."},
 			unrestrictedPathsFlag(),
 			&cli.DurationFlag{Name: "max-idle", Value: anthropic.DefaultMaxIdle, Usage: "stop this long after the session goes idle with stop_reason end_turn; 0 = no timeout"},
+			&cli.IntFlag{Name: "max-concurrent-calls", Value: 1, Usage: "how many tool calls of a session may run at once, at most one per session thread; 0 = the default, negative = no limit"},
 			&cli.StringFlag{Name: "log-format", Value: "text"},
 		},
 		Action:          handleWorkerRun,
@@ -114,12 +116,13 @@ func handleWorkerPoll(ctx context.Context, cmd *cli.Command) error {
 	// calls and the session-level calls.
 	if script := cmd.String("on-work"); script == "" || script == "in-process" {
 		worker := environments.NewEnvironmentWorker(client, environments.EnvironmentWorkerOptions{
-			EnvironmentID:  cmd.String("environment-id"),
-			EnvironmentKey: cmd.String("environment-key"),
-			WorkerID:       cmd.String("worker-id"),
-			Workdir:        cmd.String("workdir"),
-			MaxIdle:        &maxIdle,
-			Logger:         logger,
+			EnvironmentID:      cmd.String("environment-id"),
+			EnvironmentKey:     cmd.String("environment-key"),
+			WorkerID:           cmd.String("worker-id"),
+			Workdir:            cmd.String("workdir"),
+			MaxIdle:            &maxIdle,
+			MaxConcurrentCalls: cmd.Int("max-concurrent-calls"),
+			Logger:             logger,
 		})
 		return worker.Run(ctx)
 	}
@@ -179,9 +182,10 @@ func handleWorkerRun(ctx context.Context, cmd *cli.Command) error {
 	// learns the session's memory-store mount paths the file tools may reach.
 	maxIdle := cmd.Duration("max-idle")
 	worker := environments.NewEnvironmentWorker(client, environments.EnvironmentWorkerOptions{
-		Workdir: cmd.String("workdir"),
-		MaxIdle: &maxIdle,
-		Logger:  logger,
+		Workdir:            cmd.String("workdir"),
+		MaxIdle:            &maxIdle,
+		MaxConcurrentCalls: cmd.Int("max-concurrent-calls"),
+		Logger:             logger,
 	})
 	return worker.HandleItem(ctx, environments.HandleItemOptions{
 		WorkID:         cmd.String("work-id"),

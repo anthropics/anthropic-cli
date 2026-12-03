@@ -3,6 +3,10 @@ on:
   push:
     branches:
       - '**'
+      - '!synced/**'
+      - 'synced/published'
+      - 'synced/*--*'
+      - 'synced/*launch*'
   # No pull_request trigger: pushes to the branches above run this workflow. A pull request from a
   # fork pushes nothing to this repo, so ci-forks.yml calls this workflow for it.
   workflow_call:
@@ -114,11 +118,22 @@ jobs:
           key: ${{ runner.os }}-cli-go-build-${{ github.run_id }}
           restore-keys: ${{ runner.os }}-cli-go-build-
 
+      # A new version needs its own digest: the goreleaser_Linux_x86_64.tar.gz line of that release's checksums.txt.
+      - name: Install GoReleaser
+        env:
+          GORELEASER_VERSION: v2.15.3
+          GORELEASER_SHA256: 3b24b3a1629be21a9527d2f46f08b9bbf012c52fe33395714fe2c70acee57e0f
+        run: |
+          curl -fsSL --retry 3 \
+            "https://github.com/goreleaser/goreleaser/releases/download/${GORELEASER_VERSION}/goreleaser_Linux_x86_64.tar.gz" \
+            -o "$RUNNER_TEMP/goreleaser.tar.gz"
+          echo "${GORELEASER_SHA256}  $RUNNER_TEMP/goreleaser.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/goreleaser"
+          tar -xzf "$RUNNER_TEMP/goreleaser.tar.gz" -C "$RUNNER_TEMP/goreleaser" goreleaser
+
       - name: Run goreleaser
-        uses: goreleaser/goreleaser-action@ec59f474b9834571250b370d4735c50f8e2d1e29 # v7.0.0
-        with:
-          version: "2.15.3"
-          args: build --snapshot --clean --id macos --id linux --id windows
+        run: |
+          "$RUNNER_TEMP/goreleaser/goreleaser" build --snapshot --clean --id macos --id linux --id windows
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Kept apart from the default GOCACHE so setup-go's cache never picks up compile output.

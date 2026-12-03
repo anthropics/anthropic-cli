@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"strconv"
 )
@@ -90,6 +91,16 @@ func normalizeRemote(spec KindSpec, remote map[string]any) map[string]any {
 		deleteWildcardPath(out, path)
 	}
 	return dropEmpty(out)
+}
+
+func withoutUnknownKeys(spec KindSpec, desired, remote map[string]any) map[string]any {
+	out := maps.Clone(remote)
+	maps.DeleteFunc(out, func(key string, _ any) bool {
+		_, known := spec.Fields[key]
+		_, declared := desired[key]
+		return !known && !declared
+	})
+	return out
 }
 
 // dropEmpty drops nulls, empty strings, and empty maps and lists, recursing

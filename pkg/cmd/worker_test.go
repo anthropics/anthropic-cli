@@ -2,9 +2,17 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,6 +179,119 @@ func TestWorkerUnrestrictedPathsRejectedUpFront(t *testing.T) {
 	for _, def := range []*cli.Command{workerRunCommandDef(), workerPollCommandDef()} {
 		for _, flag := range def.VisibleFlags() {
 			assert.NotContains(t, flag.Names(), "unrestricted-paths", def.Name)
+		}
+	}
+}
+
+// twoThreadSession sends all its calls at once, each from a thread of its own,
+// and terminates the session once they all have a result. It hands out one work
+// item, then refuses the next poll so that `poll` returns.
+type twoThreadSession struct {
+	*workerRunSession
+	polled atomic.Bool
+}
+
+func (s *twoThreadSession) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	const work = `{"id":"work_1","type":"work","environment_id":"env_1","state":"queued","data":{"type":"session","id":"ses_1"}}`
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/work/poll") && s.polled.Swap(true):
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"permission_error","message":"no more work"}}`)
+	case strings.HasSuffix(r.URL.Path, "/work/poll"), strings.HasSuffix(r.URL.Path, "/ack"):
+		_, _ = io.WriteString(w, work)
+	case strings.HasSuffix(r.URL.Path, "/events/stream"):
+		s.stream(w, r)
+	default:
+		s.workerRunSession.ServeHTTP(w, r)
+	}
+}
+
+func (s *twoThreadSession) stream(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	for _, call := range s.calls {
+		data, _ := json.Marshal(map[string]any{
+			"type": "agent.tool_use", "id": call.id, "name": call.name, "input": call.input,
+			"session_thread_id": "sthr_" + call.id, "evaluated_permission": "allow", "processed_at": "2026-05-11T12:00:00Z",
+		})
+		fmt.Fprintf(w, "event: agent.tool_use\ndata: %s\n\n", data)
+	}
+	w.(http.Flusher).Flush()
+	for slices.ContainsFunc(s.calls, func(call toolCall) bool { _, ok := s.result(call.id); return !ok }) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
+	_, _ = io.WriteString(w, "event: session.status_terminated\n"+
+		`data: {"type":"session.status_terminated","id":"evt_term","processed_at":"2026-05-11T12:00:00Z"}`+"\n\n")
+}
+
+func TestWorkerMaxConcurrentCalls(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the calls are bash commands")
+	}
+	commands := []struct {
+		def     func() *cli.Command
+		args    []string
+		wantErr string
+	}{
+		{def: workerRunCommandDef, args: append([]string{"run"}, workerRunRequiredArgs...)},
+		{def: workerPollCommandDef, args: []string{"poll", "--environment-id", "env_1"}, wantErr: "no more work"},
+	}
+	limits := []struct {
+		name     string
+		args     []string
+		parallel bool
+	}{
+		{name: "unset"},
+		{name: "zero", args: []string{"--max-concurrent-calls", "0"}},
+		{name: "one", args: []string{"--max-concurrent-calls", "1"}},
+		{name: "two", args: []string{"--max-concurrent-calls", "2"}, parallel: true},
+		{name: "negative", args: []string{"--max-concurrent-calls", "-1"}, parallel: true},
+	}
+	for _, command := range commands {
+		for _, limit := range limits {
+			t.Run(command.args[0]+"/"+limit.name, func(t *testing.T) {
+				clearWorkerEnv(t)
+
+				// A call that runs alone waits out every try, and one that has company must not give up early.
+				tries, want := 25, "alone"
+				if limit.parallel {
+					tries, want = 500, "together"
+				}
+				session := &twoThreadSession{workerRunSession: &workerRunSession{
+					t:       t,
+					results: map[string]toolResult{},
+					calls: []toolCall{
+						{id: "first", name: "bash", input: map[string]any{"command": fmt.Sprintf(
+							"for i in $(seq %d); do [ -e second ] && break; sleep 0.02; done; [ -e second ] && echo together || echo alone", tries)}},
+						{id: "second", name: "bash", input: map[string]any{"command": "touch second"}},
+					},
+				}}
+				server := httptest.NewServer(session)
+				defer server.Close()
+
+				args := slices.Concat(command.args, limit.args, []string{
+					"--environment-key", "envkey_1", "--base-url", server.URL, "--workdir", t.TempDir(),
+				})
+				done := make(chan error, 1)
+				go func() { done <- run(t, command.def(), args...) }()
+				select {
+				case err := <-done:
+					if command.wantErr == "" {
+						require.NoError(t, err)
+					} else {
+						require.ErrorContains(t, err, command.wantErr)
+					}
+				case <-time.After(30 * time.Second):
+					t.Fatal("the worker did not finish")
+				}
+
+				first, _ := session.result("first")
+				assert.Equal(t, want, strings.TrimSpace(first.text))
+			})
 		}
 	}
 }
