@@ -215,6 +215,12 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 		customHeaders = nil
 	case cfg != nil:
 		useProfile()
+	default:
+		login := "ant auth login"
+		if profileExplicit && profile != "" {
+			login += " --profile " + profile
+		}
+		opts = append(opts, option.WithMiddleware(loginHint(os.Stderr, login)))
 	}
 	opts = append(opts, customHeaders...)
 
