@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -895,6 +896,45 @@ func TestShowJSONIterator(t *testing.T) {
 		assert.Equal(t, `{"id":"abc"}`+"\n"+`{"id":"def"}`+"\n", captured)
 	})
 
+	yamlLists := []struct {
+		name      string
+		items     []string
+		transform string
+		want      string
+	}{
+		{"YAMLNoItems", nil, "", "[]\n"},
+		{"YAMLOneItem", []string{`{"id":"abc","tags":["w","x"]}`}, "", "- id: abc\n  tags:\n    - w\n    - x\n"},
+		{"YAMLMultipleItems", []string{`{"id":"abc"}`, `{"text":"a\nb"}`}, "", "- id: abc\n- text: |-\n    a\n    b\n"},
+		{"YAMLTransformToStrings", []string{`{"id":"abc"}`, `{"id":"a\nb"}`}, "id", "- abc\n- |-\n  a\n  b\n"},
+		{"YAMLTransformToLists", []string{`{"tags":["w","x"]}`, `{"tags":[]}`}, "tags", "- - w\n  - x\n- []\n"},
+	}
+	for _, test := range yamlLists {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			iter := &sliceIterator[json.RawMessage]{}
+			for _, item := range test.items {
+				iter.items = append(iter.items, json.RawMessage(item))
+			}
+			assert.Equal(t, test.want, captureShowJSONIterator(t, iter, "yaml", test.transform, -1))
+		})
+	}
+
+	t.Run("YAMLFailedList", func(t *testing.T) {
+		t.Parallel()
+
+		stdout, err := os.CreateTemp(t.TempDir(), "out")
+		require.NoError(t, err)
+		defer stdout.Close()
+
+		err = ShowJSONIterator(&failedIterator{}, -1, ShowJSONOpts{Format: "yaml", Stdout: stdout})
+
+		require.ErrorIs(t, err, errFailedIterator)
+		written, err := os.ReadFile(stdout.Name())
+		require.NoError(t, err)
+		assert.Empty(t, string(written))
+	})
+
 	writtenBeforeEachNext := []struct {
 		name           string
 		itemsToDisplay int64
@@ -1065,6 +1105,17 @@ func (it *sliceIterator[T]) Err() error {
 }
 
 var _ jsonview.Iterator[any] = (*sliceIterator[any])(nil)
+
+var errFailedIterator = errors.New("request failed")
+
+// failedIterator stands in for a list whose first request fails.
+type failedIterator struct {
+	sliceIterator[int]
+}
+
+func (it *failedIterator) Err() error {
+	return errFailedIterator
+}
 
 // watchedIterator calls beforeNext whenever its next item is asked for, which is where a live stream would block.
 type watchedIterator[T any] struct {

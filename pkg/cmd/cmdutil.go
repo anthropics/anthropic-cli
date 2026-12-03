@@ -712,7 +712,11 @@ func formatJSON(res gjson.Result, opts ShowJSONOpts) ([]byte, error) {
 	case "raw":
 		return []byte(res.Raw + "\n"), nil
 	case "yaml":
-		input := strings.NewReader(res.Raw)
+		raw := res.Raw
+		if opts.isListItem {
+			raw = "[" + raw + "]"
+		}
+		input := strings.NewReader(raw)
 		var yaml strings.Builder
 		if err := json2yaml.Convert(&yaml, input); err != nil {
 			return nil, err
@@ -736,6 +740,7 @@ type ShowJSONOpts struct {
 	Title          string    // display title
 	Transform      string    // GJSON path to extract before displaying
 
+	isListItem    bool     // whether the result is one of the items of a list or a stream
 	pagerTerminal *os.File // where the pager that Stdout feeds shows the output; nil without a pager
 }
 
@@ -832,6 +837,8 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 
 	// Decide whether or not to use a pager based on whether it's a short output or a long output
 	usePager := false
+	isEmpty := true
+	opts.isListItem = true
 	output := []byte{}
 	numberOfNewlines := 0
 	// -1 is used to signal no limit of items to display
@@ -846,6 +853,7 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		}
 
 		output = append(output, json...)
+		isEmpty = false
 		itemsToDisplay -= 1
 		numberOfNewlines += countTerminalLines(json, terminalWidth)
 
@@ -858,6 +866,10 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 	}
 
 	if !usePager {
+		// --raw-output prints plain lines, so there an empty list is no line at all.
+		if isEmpty && iter.Err() == nil && strings.EqualFold(opts.Format, "yaml") && !opts.RawOutput {
+			output = []byte("[]\n")
+		}
 		_, err := opts.Stdout.Write(output)
 		if err != nil {
 			return err
