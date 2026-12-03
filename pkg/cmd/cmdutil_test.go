@@ -31,6 +31,34 @@ func TestStreamOutput(t *testing.T) {
 	}
 }
 
+func TestStreamOutputWritesToTheTerminalWhenThePagerCannotStart(t *testing.T) {
+	notAProgram := filepath.Join(t.TempDir(), "pager")
+	require.NoError(t, os.WriteFile(notAProgram, []byte("not a program"), 0o755))
+	tests := []struct {
+		name  string
+		pager string
+	}{
+		{"NotInstalled", ""},
+		{"NotAProgram", notAProgram},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stdoutIsTerminal(t)
+			t.Setenv("PATH", t.TempDir())
+			t.Setenv("PAGER", test.pager)
+			var output *os.File
+
+			err := streamOutput("stream test", os.Stdout, func(w *os.File) error {
+				output = w
+				return nil
+			})
+
+			require.NoError(t, err)
+			assert.Same(t, os.Stdout, output)
+		})
+	}
+}
+
 func TestWriteBinaryResponse(t *testing.T) {
 	t.Run("write to explicit file", func(t *testing.T) {
 		tmpDir := t.TempDir()

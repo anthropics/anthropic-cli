@@ -479,10 +479,6 @@ func streamToPagerWithPipe(label string, generateOutput func(w *os.File) error) 
 		pagerProgram = "less"
 	}
 
-	if _, err := exec.LookPath(pagerProgram); err != nil {
-		return err
-	}
-
 	cmd := exec.Command(pagerProgram)
 	cmd.Stdin = r
 	cmd.Stdout = os.Stdout
@@ -493,7 +489,7 @@ func streamToPagerWithPipe(label string, generateOutput func(w *os.File) error) 
 	)
 
 	if err := cmd.Start(); err != nil {
-		return err
+		return streamToStdout(os.Stdout, generateOutput)
 	}
 
 	if err := r.Close(); err != nil {
