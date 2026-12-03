@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,10 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
 	"github.com/anthropics/anthropic-cli/v2/internal/jsonview"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
 
 func TestStreamOutput(t *testing.T) {
@@ -221,6 +225,40 @@ func TestValidateBaseURL(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "--base-url")
 	})
+}
+
+func TestWebPageInsteadOfJSON(t *testing.T) {
+	for _, tt := range []struct {
+		name, accept, contentType, wantErr string
+	}{
+		{"web page", "application/json", "text/html; charset=utf-8", "The server answered with text/html; charset=utf-8, not JSON. Check your proxy or base URL."},
+		{"JSON", "application/json", "application/json", ""},
+		{"download of a web page", "application/binary", "text/html", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				w.Header().Set("Content-Type", tt.contentType)
+				io.WriteString(w, "{}")
+			}))
+			defer server.Close()
+			options, err := flagOptions(&cli.Command{}, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatComma, EmptyBody, true)
+			require.NoError(t, err)
+			client := anthropic.NewClient(option.WithBaseURL(server.URL))
+
+			var res []byte
+			err = client.Get(t.Context(), "", nil, &res, append(options, option.WithHeader("Accept", tt.accept))...)
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				assert.Equal(t, "{}", string(res))
+			} else {
+				assert.EqualError(t, err, tt.wantErr)
+			}
+			assert.Equal(t, 1, requests)
+		})
+	}
 }
 
 func TestFormatJSON(t *testing.T) {

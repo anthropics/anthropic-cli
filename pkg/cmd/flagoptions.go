@@ -324,7 +324,7 @@ func flagOptions(
 	// "-". In this case, we won't attempt to read it as a JSON/YAML blob for options setting.
 	ignoreStdin bool,
 ) ([]option.RequestOption, error) {
-	var options []option.RequestOption
+	options := []option.RequestOption{option.WithMiddleware(rejectWebPage)}
 	if cmd.Bool("debug") {
 		options = append(options, option.WithMiddleware(debugmiddleware.NewRequestLogger().Middleware()))
 	}

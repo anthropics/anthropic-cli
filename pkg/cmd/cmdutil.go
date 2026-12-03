@@ -427,6 +427,21 @@ var debugMiddlewareOption = option.WithMiddleware(
 	},
 )
 
+// rejectWebPage fails a request for JSON that got a web page and a success status, as from a proxy.
+func rejectWebPage(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	res, err := next(r)
+	if err != nil || res.StatusCode >= 400 || r.Header.Get("Accept") != "application/json" {
+		return res, err
+	}
+	contentType := res.Header.Get("Content-Type")
+	if mediaType, _, _ := mime.ParseMediaType(contentType); mediaType == "text/html" {
+		res.Body.Close()
+		// The SDK retries an error that comes without a response.
+		return res, fmt.Errorf("The server answered with %s, not JSON. Check your proxy or base URL.", contentType)
+	}
+	return res, nil
+}
+
 // isInputPiped tries to check for input being piped into the CLI which tells us that we should try to read
 // from stdin. This can be a bit tricky in some cases like when an stdin is connected to a pipe but nothing is
 // being piped in (this may happen in some environments like Cursor's integration terminal or CI), which is
