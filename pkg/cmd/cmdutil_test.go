@@ -822,6 +822,34 @@ func TestShowJSONWhenPiped(t *testing.T) {
 	})
 }
 
+func TestShowJSONTransform(t *testing.T) {
+	t.Parallel()
+
+	res := gjson.Parse(`{"id":"abc","parent":null}`)
+
+	t.Run("NullField", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "null\n", showToFile(t, res, ShowJSONOpts{Format: "json", Transform: "parent"}))
+	})
+
+	t.Run("MissingField", func(t *testing.T) {
+		t.Parallel()
+
+		r, w, err := os.Pipe()
+		require.NoError(t, err)
+		defer r.Close()
+
+		err = ShowJSON(res, ShowJSONOpts{Format: "json", Stdout: w, Transform: "idd"})
+		w.Close()
+		require.EqualError(t, err, "--transform: no field idd in the reply:\n"+res.Raw)
+
+		written, err := io.ReadAll(r)
+		require.NoError(t, err)
+		assert.Empty(t, written)
+	})
+}
+
 func TestShowJSONIterator(t *testing.T) {
 	t.Parallel()
 
@@ -845,6 +873,14 @@ func TestShowJSONIterator(t *testing.T) {
 		}}
 		captured := captureShowJSONIterator(t, iter, "raw", "id", -1)
 		assert.Equal(t, `"abc"`+"\n"+`"def"`+"\n", captured)
+	})
+
+	t.Run("ItemsWithoutTheTransformedField", func(t *testing.T) {
+		t.Parallel()
+
+		iter := &sliceIterator[map[string]any]{items: []map[string]any{{"a": 1}, {"id": "abc"}, {"a": 2}}}
+		captured := captureShowJSONIterator(t, iter, "raw", "id", -1)
+		assert.Equal(t, `{"a":1}`+"\n"+`"abc"`+"\n"+`{"a":2}`+"\n", captured)
 	})
 
 	t.Run("LimitItems", func(t *testing.T) {

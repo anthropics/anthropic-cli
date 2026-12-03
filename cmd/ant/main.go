@@ -39,13 +39,17 @@ func main() {
 				reason = fmt.Sprintf("%s: %s", json.Get("error.type"), json.Get("error.message"))
 			}
 			fmt.Fprintf(termsafe.Stderr, "%s %q: %s\n", apierr.Request.Method, apierr.Request.URL, reason)
+			transform := app.String("transform-error")
+			if !json.Get(transform).Exists() {
+				transform = "" // Show the whole error instead.
+			}
 			format := app.String("format-error")
 			show_err := cmd.ShowJSON(json, cmd.ShowJSONOpts{
 				ExplicitFormat: app.IsSet("format-error"),
 				Format:         format,
 				RawOutput:      app.Bool("raw-output"),
 				Title:          "Error",
-				Transform:      app.String("transform-error"),
+				Transform:      transform,
 			})
 			if show_err != nil {
 				// Just print the original error:

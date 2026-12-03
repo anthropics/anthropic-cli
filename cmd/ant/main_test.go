@@ -92,3 +92,9 @@ func TestTransformedErrorStringOnStdout(t *testing.T) {
 		})
 	}
 }
+
+func TestTransformedErrorWithoutTheField(t *testing.T) {
+	stdout, stderr, _ := runMain(t, http.StatusTooManyRequests, `{"error":{}}`, "--format-error", "json", "--transform-error", "error.message")
+
+	assert.Contains(t, stdout+stderr, "{\n  \"error\": {}\n}\n")
+}

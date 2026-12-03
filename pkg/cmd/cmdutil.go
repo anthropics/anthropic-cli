@@ -759,6 +759,10 @@ func (o *ShowJSONOpts) setDefaults() {
 func ShowJSON(res gjson.Result, opts ShowJSONOpts) error {
 	opts.setDefaults()
 
+	if opts.Transform != "" && !res.Get(opts.Transform).Exists() {
+		return fmt.Errorf("--transform: no field %s in the reply:\n%s", opts.Transform, res.Raw)
+	}
+
 	switch strings.ToLower(opts.Format) {
 	case "auto":
 		autoOpts := opts
@@ -876,7 +880,11 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 			if err != nil {
 				return err
 			}
-			if err := ShowJSON(obj, pagerOpts); err != nil {
+			json, err := formatJSON(obj, pagerOpts)
+			if err != nil {
+				return err
+			}
+			if _, err := pager.Write(json); err != nil {
 				return err
 			}
 			itemsToDisplay -= 1
