@@ -50,6 +50,11 @@ var (
 )
 
 func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
+	if err := checkBaseURLEnv(cmd.String("base-url")); err != nil {
+		// TODO: same os.Exit wart as the OAuth resolution failure below.
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	opts := []option.RequestOption{
 		// The CLI walks the 5-tier credential chain itself (below), so opt
 		// out of the SDK's environment-based autoloader (anthropic-go#758).

@@ -191,6 +191,9 @@ ANTHROPIC_BASE_URL when the profile sets one) for use as a .env file.`,
 }
 
 func authLogin(ctx context.Context, c *cli.Command) error {
+	if err := checkBaseURLEnv(c.String("base-url")); err != nil {
+		return err
+	}
 	profile, dir := activeProfile(c)
 	debug := c.Bool("debug")
 
@@ -565,6 +568,9 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 }
 
 func authLogout(ctx context.Context, c *cli.Command) error {
+	if err := checkBaseURLEnv(""); err != nil {
+		return err
+	}
 	dir := config.DefaultDir()
 	if c.Bool("all") {
 		revokeAllTokens(ctx, dir)
@@ -1144,6 +1150,9 @@ func formatRemaining(d time.Duration) string {
 const printCredentialsRefreshThreshold = 120 * time.Second
 
 func authPrintCredentials(ctx context.Context, c *cli.Command) error {
+	if err := checkBaseURLEnv(""); err != nil {
+		return err
+	}
 	if c.Bool("access-token") && c.Bool("env") {
 		return fmt.Errorf("--access-token and --env are mutually exclusive")
 	}

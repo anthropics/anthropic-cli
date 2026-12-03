@@ -155,6 +155,9 @@ func profileGet(ctx context.Context, c *cli.Command) error {
 }
 
 func profileSet(ctx context.Context, c *cli.Command) error {
+	if err := checkBaseURLEnv(""); err != nil {
+		return err
+	}
 	if c.Args().Len() != 2 {
 		return fmt.Errorf("usage: ant profile set <key> <value>")
 	}

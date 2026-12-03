@@ -37,6 +37,18 @@ func extraClientFlagsFromCmd(cmd *cli.Command) extraClientFlags {
 	}
 }
 
+// checkBaseURLEnv reports an ANTHROPIC_BASE_URL without a scheme. If flag (""
+// in a command that ignores --base-url) replaces the variable, it unsets it
+// instead, because the Go SDK reads it too.
+func checkBaseURLEnv(flag string) error {
+	env := os.Getenv("ANTHROPIC_BASE_URL")
+	err := ValidateBaseURL(env, "ANTHROPIC_BASE_URL")
+	if err != nil && flag != "" && flag != env {
+		return os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
+	return err
+}
+
 func (o extraClientFlags) requestOptions() []option.RequestOption {
 	var opts []option.RequestOption
 	if o.WorkspaceID != "" {
@@ -77,6 +89,14 @@ func init() {
 	for _, f := range Command.Flags {
 		if sf, ok := f.(*cli.StringFlag); ok && sf.Name == "base-url" {
 			sf.Sources = cli.EnvVars("ANTHROPIC_BASE_URL")
+			validate := sf.Validator
+			sf.Validator = func(baseURL string) error {
+				// checkBaseURLEnv checks the variable, in the commands that use it.
+				if baseURL == os.Getenv("ANTHROPIC_BASE_URL") {
+					return nil
+				}
+				return validate(baseURL)
+			}
 		}
 	}
 	Command.Flags = append(Command.Flags,

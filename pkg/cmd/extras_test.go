@@ -2,11 +2,17 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
@@ -60,6 +66,71 @@ func TestBaseURLEnvRealTree(t *testing.T) {
 	require.NotNil(t, captured, "no request captured")
 	assert.Equal(t, "env.invalid", captured.URL.Host, "request host")
 	assert.Equal(t, "Bearer test-fake-api-key-not-real", captured.Header.Get("Authorization"))
+}
+
+// A command that uses ANTHROPIC_BASE_URL refuses a value without a scheme. Other
+// commands, and those where --base-url replaces it, work.
+func TestBaseURLEnvWithoutScheme(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[],"has_more":false,"access_token":"fake-new","expires_in":3600}`)
+	}))
+	defer srv.Close()
+	bin := buildAnt(t)
+
+	// The expired token makes the SDK refresh it at the profile's base URL, which
+	// defaults to the variable.
+	clearCredentialEnv(t)
+	dir := os.Getenv("ANTHROPIC_CONFIG_DIR")
+	require.NoError(t, config.SaveProfile(dir, "default", &config.Config{AuthenticationInfo: &config.AuthenticationInfo{
+		Type: config.AuthenticationTypeUserOAuth, UserOAuth: &config.UserOAuth{ClientID: "fake-client"},
+	}}))
+	expired := time.Unix(1, 0)
+	require.NoError(t, config.WriteCredentials(config.ProfileCredentialsPath(dir, "default"), config.Credentials{
+		AccessToken: "fake-old", RefreshToken: "fake-refresh", ExpiresAt: &expired,
+	}))
+
+	badURL := strings.TrimPrefix(srv.URL, "http://")
+	workerRun := []string{"beta:worker", "run", "--session-id", "s", "--work-id", "w", "--environment-id", "e", "--environment-key", "k", "--workdir", t.TempDir()}
+	workerPoll := []string{"beta:worker", "poll", "--environment-id", "e", "--environment-key", "k", "--on-work", "script"}
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		refused bool
+	}{
+		{"help", []string{"--help"}, false},
+		{"version", []string{"--version"}, false},
+		{"help of a subcommand", []string{"models", "list", "--help"}, false},
+		{"no request", []string{"profile", "list"}, false},
+		{"flag before the command", []string{"--base-url", srv.URL, "models", "list"}, false},
+		{"flag after the command", []string{"models", "list", "--base-url", srv.URL}, false},
+		{"worker run with the flag", append(slices.Clip(workerRun), "--base-url", srv.URL), false},
+		{"request", []string{"models", "list"}, true},
+		{"apply", []string{"apply", "."}, true},
+		{"login", []string{"auth", "login", "--no-browser"}, true},
+		{"worker run", workerRun, true},
+		{"a worker's script inherits the variable", append(workerPoll, "--base-url", srv.URL), true},
+		{"print-credentials ignores the flag", []string{"--base-url", srv.URL, "auth", "print-credentials"}, true},
+		{"logout ignores the flag", []string{"--base-url", srv.URL, "auth", "logout"}, true},
+		{"profile set would save the variable", []string{"profile", "set", "workspace_id", "wrkspc_x"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests.Store(0)
+			cmd := exec.Command(bin, tc.args...)
+			// A request to any other host fails at the proxy.
+			cmd.Env = append(os.Environ(), "ANTHROPIC_BASE_URL="+badURL, "HTTPS_PROXY=http://127.0.0.1:9")
+			out, err := cmd.CombinedOutput()
+			if !tc.refused {
+				require.NoError(t, err, "%s", out)
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, fmt.Sprintf("ANTHROPIC_BASE_URL %q is missing a scheme (expected http:// or https://)\n", badURL), string(out))
+			assert.Zero(t, requests.Load())
+		})
+	}
 }
 
 // runShadowedLeaf runs a fresh tree whose root mirrors the global credential /
