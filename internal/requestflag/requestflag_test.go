@@ -846,6 +846,36 @@ func TestNullLiteralHandling(t *testing.T) {
 	})
 }
 
+func TestInvalidValueMessages(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		flag     cli.Value
+		value    string
+		expected string
+	}{
+		{"int", &cliValue[int64]{}, "lots", "expected a whole number"},
+		{"nullable int", &cliValue[*int64]{}, "1.5", "expected a whole number"},
+		{"int list", &cliValue[[]int64]{}, "lots", "expected a whole number"},
+		{"int too large", &cliValue[int64]{}, "99999999999999999999", "number out of range"},
+		{"float", &cliValue[float64]{}, "warm", "expected a number"},
+		{"float too large", &cliValue[float64]{}, "1e999", "number out of range"},
+		{"bool", &cliValue[bool]{}, "maybe", "expected true or false"},
+		{"date", &cliValue[DateValue]{}, "soon", "expected a date like 2026-01-31"},
+		{"datetime", &cliValue[DateTimeValue]{}, "soon", "expected a date and time like 2026-01-31T09:30:00Z"},
+		{"time", &cliValue[TimeValue]{}, "soon", "expected a time like 09:30:00"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.EqualError(t, tt.flag.Set(tt.value), tt.expected)
+		})
+	}
+}
+
 func TestFlagTypeNames(t *testing.T) {
 	t.Parallel()
 

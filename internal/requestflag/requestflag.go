@@ -2,6 +2,7 @@ package requestflag
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -50,7 +51,7 @@ func setFromPiped(flag cli.Flag, val any) error {
 			return fmt.Errorf("cannot format piped value for flag %q: %w", name, err)
 		}
 		if err := flag.Set(name, setVal); err != nil {
-			return fmt.Errorf("cannot set flag %q from piped data: %w", name, err)
+			return fmt.Errorf("cannot set flag %q to %q from piped data: %w", name, setVal, err)
 		}
 	}
 	return nil
@@ -220,7 +221,7 @@ func ApplyStdinDataToFlags(cmd *cli.Command, data map[string]any) error {
 				return fmt.Errorf("cannot format piped value for flag %q: %w", flag.Names()[0], err)
 			}
 			if err := flag.Set(flag.Names()[0], setVal); err != nil {
-				return fmt.Errorf("cannot set flag %q from piped data: %w", flag.Names()[0], err)
+				return fmt.Errorf("cannot set flag %q to %q from piped data: %w", flag.Names()[0], setVal, err)
 			}
 			continue
 		}
@@ -756,8 +757,23 @@ func parseCLIArg[
 			err = fmt.Errorf("Couldn't convert %q (%v) to expected type %v", value, parsedValue, expectedType)
 		}
 	}
-	return empty, err
+	return empty, plainParseError(empty, err)
+}
 
+// plainParseError replaces the errors of strconv, which name Go functions.
+func plainParseError(target any, err error) error {
+	if errors.Is(err, strconv.ErrRange) {
+		return errors.New("number out of range")
+	}
+	switch target.(type) {
+	case int64, *int64:
+		return errors.New("expected a whole number")
+	case float64, *float64:
+		return errors.New("expected a number")
+	case bool, *bool:
+		return errors.New("expected true or false")
+	}
+	return err
 }
 
 // Ptr returns a pointer to its argument. It is used to initialize `Default` on pointer-typed
@@ -941,7 +957,7 @@ func (d *DateValue) Parse(s string) error {
 
 	t, err := parseTimeWithFormats(s, formats)
 	if err != nil {
-		return fmt.Errorf("unable to parse date: %v", err)
+		return errors.New("expected a date like 2026-01-31")
 	}
 
 	*d = DateValue(t.Format("2006-01-02"))
@@ -961,7 +977,7 @@ func (d *DateTimeValue) Parse(s string) error {
 
 	t, err := parseTimeWithFormats(s, formats)
 	if err != nil {
-		return fmt.Errorf("unable to parse datetime: %v", err)
+		return errors.New("expected a date and time like 2026-01-31T09:30:00Z")
 	}
 
 	*d = DateTimeValue(t.Format(time.RFC3339))
@@ -980,7 +996,7 @@ func (t *TimeValue) Parse(s string) error {
 
 	parsedTime, err := parseTimeWithFormats(s, formats)
 	if err != nil {
-		return fmt.Errorf("unable to parse time: %v", err)
+		return errors.New("expected a time like 09:30:00")
 	}
 
 	*t = TimeValue(parsedTime.Format("15:04:05"))
