@@ -216,7 +216,7 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 	}
 
 	if !cmd.Bool("yes") {
-		ok, err := confirmApply(renderer, plan)
+		ok, err := confirmApply(ctx, renderer, plan)
 		if err != nil {
 			return err
 		}
@@ -561,7 +561,9 @@ func offerUntracked(ctx context.Context, r *render.Renderer, loader *core.Loader
 		return err
 	}
 	r.Untracked(lock.Root(), found, !lock.Existed())
+	answered := exitOnInterrupt(ctx)
 	ok, err := r.Confirm(os.Stdin, fmt.Sprintf("Add %s to this apply?", itOrThese(len(found))))
+	answered()
 	if err != nil || !ok {
 		return err
 	}
@@ -603,10 +605,11 @@ func canPrompt(stdoutIsTerminal, stdinIsPiped bool) error {
 // terminal to ask. When the plan has details to show, "d" redraws it the other
 // way and asks again. Any other answer but yes, including an empty line,
 // declines.
-func confirmApply(r *render.Renderer, plan *core.Plan) (bool, error) {
+func confirmApply(ctx context.Context, r *render.Renderer, plan *core.Plan) (bool, error) {
 	if err := canPrompt(isTerminal(os.Stdout), isInputPiped()); err != nil {
 		return false, err
 	}
+	defer exitOnInterrupt(ctx)()
 	reader := bufio.NewReader(os.Stdin)
 	hasDetails := r.HasDetails(plan)
 	for {
@@ -632,4 +635,13 @@ func confirmApply(r *render.Renderer, plan *core.Plan) (bool, error) {
 		}
 		return false, nil
 	}
+}
+
+// exitOnInterrupt ends the process once ctx is cancelled, because cancelling
+// ctx can't stop a read from the terminal. Call answered after that read.
+func exitOnInterrupt(ctx context.Context) (answered func() bool) {
+	return context.AfterFunc(ctx, func() {
+		fmt.Fprintln(os.Stdout, "\nAborted.")
+		os.Exit(130)
+	})
 }
