@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/anthropics/anthropic-cli/v2/pkg/cmd"
@@ -66,29 +67,29 @@ func TestAPIErrorOutput(t *testing.T) {
 
 			stdout, stderr, exitCode := runMain(t, test.status, body, "--format-error", "json")
 
-			assert.JSONEq(t, body, stdout)
-			assert.Equal(t, test.stderr, stderr)
+			assert.Empty(t, stdout)
+			assert.JSONEq(t, body, strings.TrimPrefix(stderr, test.stderr))
 			assert.Equal(t, 1, exitCode)
 		})
 	}
 }
 
-func TestTransformedErrorStringOnStdout(t *testing.T) {
+func TestTransformedErrorStringOnStderr(t *testing.T) {
 	tests := []struct {
 		name   string
 		args   []string
-		stdout string
+		stderr string
 	}{
-		{"QuotedWithoutRawOutput", []string{"--format-error", "json", "--transform-error", "error.message"}, "\"Overloaded\"\n"},
-		{"UnquotedWithRawOutput", []string{"--format-error", "json", "--transform-error", "error.message", "--raw-output"}, "Overloaded\n"},
+		{"QuotedWithoutRawOutput", []string{"--format-error", "json", "--transform-error", "error.message"}, "POST \"https://example.com/things\": 429 Too Many Requests\n\"Overloaded\"\n"},
+		{"UnquotedWithRawOutput", []string{"--format-error", "json", "--transform-error", "error.message", "--raw-output"}, "POST \"https://example.com/things\": 429 Too Many Requests\nOverloaded\n"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			body := `{"error":{"message":"Overloaded"}}`
 
-			stdout, _, _ := runMain(t, http.StatusTooManyRequests, body, test.args...)
+			_, stderr, _ := runMain(t, http.StatusTooManyRequests, body, test.args...)
 
-			assert.Equal(t, test.stdout, stdout)
+			assert.Equal(t, test.stderr, stderr)
 		})
 	}
 }

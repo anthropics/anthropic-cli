@@ -769,7 +769,8 @@ func ShowJSON(res gjson.Result, opts ShowJSONOpts) error {
 		autoOpts.Format = "json"
 		return ShowJSON(res, autoOpts)
 	case "explore":
-		if !isTerminal(opts.Stdout) {
+		// The explorer draws on os.Stdout, even when opts.Stdout is another stream.
+		if !isTerminal(opts.Stdout) || !isTerminal(os.Stdout) {
 			if opts.ExplicitFormat {
 				fmt.Fprint(opts.Stderr, warningExploreNotSupported)
 			}

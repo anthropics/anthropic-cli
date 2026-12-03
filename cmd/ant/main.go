@@ -48,6 +48,7 @@ func main() {
 				ExplicitFormat: app.IsSet("format-error"),
 				Format:         format,
 				RawOutput:      app.Bool("raw-output"),
+				Stdout:         os.Stderr,
 				Title:          "Error",
 				Transform:      transform,
 			})

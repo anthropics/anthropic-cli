@@ -1025,6 +1025,26 @@ func TestExploreFallback(t *testing.T) {
 	})
 }
 
+func TestExploreFallbackWhenStdoutIsRedirected(t *testing.T) {
+	stdout, err := os.CreateTemp(t.TempDir(), "out")
+	require.NoError(t, err)
+	defer stdout.Close()
+	realStdout := os.Stdout
+	os.Stdout = stdout
+	t.Cleanup(func() { os.Stdout = realStdout })
+
+	var warning bytes.Buffer
+	err = ShowJSON(gjson.Parse(`{"id":"abc"}`), ShowJSONOpts{
+		ExplicitFormat: true,
+		Format:         "explore",
+		Stderr:         &warning,
+		Stdout:         openTerminal(t),
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, warningExploreNotSupported, warning.String())
+}
+
 // sliceIterator is a simple iterator over a slice for testing.
 type sliceIterator[T any] struct {
 	index int
