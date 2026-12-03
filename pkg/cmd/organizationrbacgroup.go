@@ -47,7 +47,7 @@ var organizationRBACGroupsRetrieve = cli.Command{
 
 var organizationRBACGroupsUpdate = cli.Command{
 	Name:    "update",
-	Usage:   "Update an RBAC Group's name. Groups provisioned by an identity provider (source\ntype `\"scim\"`) cannot be modified via the API while an organization in the\ntenant uses SCIM provisioning.",
+	Usage:   "Update an RBAC Group's name. Groups provisioned by an identity provider (source\ntype `\"scim\"`) cannot be modified via the API.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -94,7 +94,7 @@ var organizationRBACGroupsList = cli.Command{
 
 var organizationRBACGroupsDelete = cli.Command{
 	Name:    "delete",
-	Usage:   "Delete an RBAC Group. Groups provisioned by an identity provider (source type\n`\"scim\"`) cannot be deleted via the API while an organization in the tenant uses\nSCIM provisioning.",
+	Usage:   "Delete an RBAC Group. Groups provisioned by an identity provider (source type\n`\"scim\"`) cannot be deleted via the API while a directory is connected.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

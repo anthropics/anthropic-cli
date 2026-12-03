@@ -45,7 +45,7 @@ var betaOrganizationRBACGroupsMembersList = cli.Command{
 
 var betaOrganizationRBACGroupsMembersAdd = cli.Command{
 	Name:    "add",
-	Usage:   "Add a User to an RBAC Group. Membership of groups provisioned by an identity\nprovider (source type `\"scim\"`) cannot be modified via the API while an\norganization in the tenant uses SCIM provisioning.",
+	Usage:   "Add a User to an RBAC Group. Membership of groups provisioned by an identity\nprovider (source type `\"scim\"`) cannot be modified via the API.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -67,7 +67,7 @@ var betaOrganizationRBACGroupsMembersAdd = cli.Command{
 
 var betaOrganizationRBACGroupsMembersRemove = cli.Command{
 	Name:    "remove",
-	Usage:   "Remove a User from an RBAC Group. Membership of groups provisioned by an\nidentity provider (source type `\"scim\"`) cannot be modified via the API while an\norganization in the tenant uses SCIM provisioning.",
+	Usage:   "Remove a User from an RBAC Group. Membership of groups provisioned by an\nidentity provider (source type `\"scim\"`) cannot be modified via the API.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
