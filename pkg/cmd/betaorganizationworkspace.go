@@ -243,6 +243,11 @@ var betaOrganizationWorkspacesList = cli.Command{
 			QueryPath: "limit",
 		},
 		&requestflag.Flag[[]string]{
+			Name:      "user-profile-id",
+			Usage:     "Only the Workspaces with one of these user profiles (`uprof_...`) attached. At most 10 IDs. `before_id` isn't accepted with this filter; page forward with `after_id`.",
+			QueryPath: "user_profile_ids",
+		},
+		&requestflag.Flag[[]string]{
 			Name:       "beta",
 			Usage:      "Optional. Send `efs-2026-10-01` in this header to use this endpoint's beta features: additional parameters, accepted values and response fields.",
 			HeaderPath: "anthropic-beta",

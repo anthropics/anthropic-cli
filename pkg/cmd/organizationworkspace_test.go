@@ -142,6 +142,7 @@ func TestOrganizationWorkspacesList(t *testing.T) {
 			"--include-archived=true",
 			"--include-default=true",
 			"--limit", "1",
+			"--user-profile-id", "string",
 		)
 	})
 }

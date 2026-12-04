@@ -179,6 +179,7 @@ func TestBetaOrganizationWorkspacesList(t *testing.T) {
 			"--include-archived=true",
 			"--include-default=true",
 			"--limit", "1",
+			"--user-profile-id", "string",
 			"--beta", "computer-use-2024-10-22",
 		)
 	})
