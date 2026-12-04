@@ -88,6 +88,46 @@ func TestProfileList(t *testing.T) {
 	assert.Equal(t, "  default\n* staging\n", out)
 }
 
+func TestProfileListFormat(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ANTHROPIC_CONFIG_DIR", dir)
+	clearEnv(t, "ANTHROPIC_PROFILE")
+	list := func(t *testing.T, args string) string {
+		t.Helper()
+		root := &cli.Command{
+			Name: "ant",
+			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "format", Value: "auto"},
+				&cli.StringFlag{Name: "transform"},
+				&cli.BoolFlag{Name: "raw-output"},
+			},
+			Commands: []*cli.Command{profileCmd()},
+		}
+		out, err := captureStdout(t, func() error { return runRoot(root, args) })
+		require.NoError(t, err)
+		return out
+	}
+
+	assert.Equal(t, "[]\n", list(t, "profile list --format yaml"), "no profiles")
+
+	for _, name := range []string{"default", "staging"} {
+		require.NoError(t, config.SaveProfile(dir, name, &config.Config{AuthenticationInfo: &config.AuthenticationInfo{Type: config.AuthenticationTypeUserOAuth, UserOAuth: &config.UserOAuth{}}}))
+	}
+	require.NoError(t, config.SetActiveProfile(dir, "staging"))
+
+	const jsonl = `{"name":"default","active":false}` + "\n" + `{"name":"staging","active":true}` + "\n"
+	for _, tc := range []struct{ args, want string }{
+		{"--format jsonl profile list", jsonl},
+		{"profile list --format jsonl", jsonl},
+		{"profile list --transform name --raw-output", "default\nstaging\n"},
+		{"profile list --raw-output", "  default\n* staging\n"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			assert.Equal(t, tc.want, list(t, tc.args))
+		})
+	}
+}
+
 // TestProfileListEmpty doubles as the missing-dir case: a fresh tempdir has
 // no configs/ subdirectory at all. config.ListProfiles handles ErrNotExist
 // internally (returns nil, nil), so profileList renders the friendly hint

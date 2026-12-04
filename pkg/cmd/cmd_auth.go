@@ -681,11 +681,15 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	dir := config.DefaultDir()
 	profile, profileSource := activeProfileWithSource(c, dir)
 
+	jsonOpts, asJSON := requestedJSON(c, "auth status")
+
 	out := os.Stdout
-	fmt.Fprintf(out, "Active profile:  %s (%s)\n", profile, profileSource)
-	fmt.Fprintf(out, "Config dir:      %s\n", dir)
-	fmt.Fprintf(out, "Profile config:  %s\n", config.ProfilePath(dir, profile))
-	fmt.Fprintf(out, "Credentials:     %s\n", config.ProfileCredentialsPath(dir, profile))
+	if !asJSON {
+		fmt.Fprintf(out, "Active profile:  %s (%s)\n", profile, profileSource)
+		fmt.Fprintf(out, "Config dir:      %s\n", dir)
+		fmt.Fprintf(out, "Profile config:  %s\n", config.ProfilePath(dir, profile))
+		fmt.Fprintf(out, "Credentials:     %s\n", config.ProfileCredentialsPath(dir, profile))
+	}
 
 	cfg, cfgErr := loadProfileConfig(dir, profile)
 	var creds storedCredentials
@@ -737,6 +741,23 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		credWinner = 8
 	case profileTokenPresent:
 		credWinner = 9
+	}
+
+	if asJSON {
+		status := authStatusJSON{ActiveProfile: profile, ConfigDir: dir}
+		// In the order of credWinner.
+		status.Credential = nullable([]string{"", "api_key", "auth_token", "profile", "federation", "google_cloud", "aws", "foundry", "bedrock", "profile"}[credWinner])
+		if credWinner == 3 || credWinner == 9 {
+			status.OrganizationID = nullable(creds.OrganizationUUID)
+			if creds.ExpiresAt != 0 {
+				status.ExpiresAt = nullable(time.Unix(creds.ExpiresAt, 0).UTC().Format(time.RFC3339))
+			}
+		}
+		res, err := itemJSON(status)
+		if err != nil {
+			return err
+		}
+		return ShowJSON(res, jsonOpts)
 	}
 
 	fmt.Fprintln(out)
@@ -1068,6 +1089,24 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	}
 
 	return nil
+}
+
+// authStatusJSON holds no part of any credential, because scripts tend to log JSON. Its keys are always present, since
+// --transform fails on a missing one.
+type authStatusJSON struct {
+	ActiveProfile string  `json:"active_profile"`
+	ConfigDir     string  `json:"config_dir"`
+	Credential    *string `json:"credential"`
+	// These describe the profile's login, and are null when another credential is in use.
+	OrganizationID *string `json:"organization_id"`
+	ExpiresAt      *string `json:"expires_at"`
+}
+
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // activeProfileWithSource mirrors activeProfile but returns a human-readable

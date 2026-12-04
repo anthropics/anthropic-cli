@@ -94,6 +94,9 @@ func profileList(ctx context.Context, c *cli.Command) error {
 	if err != nil {
 		return err
 	}
+	if opts, ok := requestedJSON(c, "profile list"); ok {
+		return ShowJSONIterator(&profileIterator{names: names, active: active}, -1, opts)
+	}
 	if len(names) == 0 {
 		fmt.Fprintln(os.Stderr, "(no profiles — run `ant auth login`)")
 		return nil
@@ -107,6 +110,30 @@ func profileList(ctx context.Context, c *cli.Command) error {
 	}
 	return nil
 }
+
+type profileListItem struct {
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
+}
+
+type profileIterator struct {
+	names   []string
+	active  string
+	current profileListItem
+}
+
+func (it *profileIterator) Next() bool {
+	if len(it.names) == 0 {
+		return false
+	}
+	it.current = profileListItem{Name: it.names[0], Active: it.names[0] == it.active}
+	it.names = it.names[1:]
+	return true
+}
+
+func (it *profileIterator) Current() profileListItem { return it.current }
+
+func (it *profileIterator) Err() error { return nil }
 
 // configKeys derives the set of valid config field names from the struct's
 // JSON tags, so `profile get` can distinguish a typo from a known-but-unset

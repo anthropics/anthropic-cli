@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -2210,6 +2211,8 @@ func runStatusKeepingCredentialEnv(t *testing.T, globalArgs ...string) (string, 
 			&cli.StringFlag{Name: "foundry-base-url", Sources: cli.EnvVars("ANTHROPIC_FOUNDRY_BASE_URL")},
 			&cli.StringFlag{Name: "bedrock-region", Sources: cli.EnvVars("ANTHROPIC_BEDROCK_REGION")},
 			&cli.StringFlag{Name: "bedrock-base-url", Sources: cli.EnvVars("ANTHROPIC_BEDROCK_BASE_URL")},
+			&cli.StringFlag{Name: "format", Value: "auto"},
+			&cli.StringFlag{Name: "transform"},
 		},
 		Commands: []*cli.Command{{
 			Name: "auth", Commands: []*cli.Command{{
@@ -2262,6 +2265,82 @@ func TestAuthStatusCredentialsMissing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "Active profile:  default")
 	assert.Contains(t, out, "configured but not logged in — run `ant auth login`")
+}
+
+func TestAuthStatusFormat(t *testing.T) {
+	expires := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	login := func(t *testing.T) string {
+		setupBedrockTest(t)
+		dir := t.TempDir()
+		t.Setenv("ANTHROPIC_CONFIG_DIR", dir)
+		activeProfileWork(t, dir)
+		require.NoError(t, config.WriteCredentials(config.ProfileCredentialsPath(dir, "work"), config.Credentials{
+			AccessToken: "sk-ant-oat01-fake-000", ExpiresAt: &expires, OrganizationUUID: "org-uuid",
+		}))
+		return dir
+	}
+
+	t.Run("profile", func(t *testing.T) {
+		dir := login(t)
+
+		out, err := runStatus(t, "--format", "json")
+
+		require.NoError(t, err)
+		assert.JSONEq(t, fmt.Sprintf(`{
+			"active_profile": "work",
+			"config_dir": %q,
+			"credential": "profile",
+			"organization_id": "org-uuid",
+			"expires_at": "2030-01-01T00:00:00Z"
+		}`, dir), out)
+	})
+
+	t.Run("API key over a logged-in profile", func(t *testing.T) {
+		dir := login(t)
+		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-fake-000")
+
+		out, err := runStatusKeepingCredentialEnv(t, "--format", "json")
+
+		require.NoError(t, err)
+		assert.JSONEq(t, fmt.Sprintf(`{
+			"active_profile": "work",
+			"config_dir": %q,
+			"credential": "api_key",
+			"organization_id": null,
+			"expires_at": null
+		}`, dir), out)
+	})
+
+	t.Run("--profile over an API key", func(t *testing.T) {
+		login(t)
+		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-fake-000")
+
+		out, err := runStatusKeepingCredentialEnv(t, "--profile", "work", "--transform", "credential")
+
+		require.NoError(t, err)
+		assert.Equal(t, "\"profile\"\n", out)
+	})
+
+	for _, tc := range []struct{ args, want string }{
+		{"--profile work", `"profile"`},
+		{"--profile missing", "null"},
+		{"--auth-token-stdin", `"auth_token"`},
+		{"--identity-token fake --federation-rule fdrl_fake --organization-id org-uuid", `"federation"`},
+		{"--google-cloud-project fake", `"google_cloud"`},
+		{"--aws-region us-east-1", `"aws"`},
+		{"--foundry-resource fake", `"foundry"`},
+		{"--bedrock-region us-east-1", `"bedrock"`},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			login(t)
+			withStdinCredential(t, "fake-token\n")
+
+			out, err := runStatus(t, append(strings.Fields(tc.args), "--transform", "credential")...)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want+"\n", out)
+		})
+	}
 }
 
 // TestAuthStatusExpiredToken covers a profile whose stored access_token has
