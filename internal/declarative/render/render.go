@@ -271,7 +271,7 @@ func (r *Renderer) RenderResult(res *core.Result, lockfilePath string, err error
 	r.summary("created", "updated", "removed", res.Created, res.Updated, res.Destroyed, res.Unchanged)
 	r.blank()
 	if err != nil {
-		r.line(r.paint(destroyStyle, "Stopped at the first failure; everything before it is recorded in "+DisplayPath(lockfilePath)))
+		r.line(r.paint(destroyStyle, "Stopped early; everything done so far is recorded in "+DisplayPath(lockfilePath)))
 		return
 	}
 	r.line(r.paint(dimStyle, "State written to "+DisplayPath(lockfilePath)))

@@ -245,6 +245,10 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 		Report: renderer.Applied,
 	}
 	renderer.BeginApply(plan)
+	defer context.AfterFunc(ctx, func() {
+		stop() // so that a second signal ends the process
+		fmt.Fprintln(os.Stderr, "\nFinishing the current change. Press Ctrl-C again to stop now.")
+	})()
 	result, err := applier.Apply(ctx, plan)
 	if result != nil {
 		renderer.RenderResult(result, lock.Path, err)
