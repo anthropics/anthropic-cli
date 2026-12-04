@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/claude"
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/render"
+	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
@@ -105,6 +107,17 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 	lock, err := loadApplyLockfile(registry, cmd)
 	if err != nil {
 		return err
+	}
+	if !cmd.Bool("dry-run") {
+		unlock, err := lockApply(lock.Path)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		// Another apply may have saved it before this one took the lock.
+		if lock, err = core.LoadLockfile(registry, lock.Path); err != nil {
+			return err
+		}
 	}
 	root := lock.Root()
 
@@ -273,6 +286,43 @@ func loadApplyLockfile(registry *core.Registry, cmd *cli.Command) (*core.Lockfil
 		return nil, err
 	}
 	return core.FindLockfile(registry, wd)
+}
+
+// lockApply refuses to start while another apply uses the lockfile at path, and
+// keeps others out until the returned function is called or the process ends.
+func lockApply(path string) (unlock func(), err error) {
+	f, err := openApplyLock(path)
+	if err == nil {
+		err = tryLockFile(f)
+	}
+	if errors.Is(err, errFileLocked) {
+		f.Close()
+		return nil, fmt.Errorf("another `ant apply` is using %s; run this again when it finishes", render.DisplayPath(path))
+	}
+	if err != nil {
+		fmt.Fprintf(termsafe.Stderr, "warning: could not check whether another `ant apply` is running: %v\n", err)
+	}
+	return func() {
+		unlockFile(f)
+		f.Close()
+	}, nil
+}
+
+// openApplyLock opens the file that stands for the lockfile at path. Locking the
+// lockfile itself would not last, because every save replaces it.
+func openApplyLock(path string) (*os.File, error) {
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		path = filepath.Join(dir, filepath.Base(path))
+	}
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(base, "anthropic", "apply-locks")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(filepath.Join(dir, fmt.Sprintf("%x", sha256.Sum256([]byte(path)))), os.O_CREATE|os.O_RDWR, 0o600)
 }
 
 // identifyOrigin says where these credentials act. The host is decided

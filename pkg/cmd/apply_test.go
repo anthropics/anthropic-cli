@@ -225,6 +225,54 @@ func TestHandleApplyEscapesItsError(t *testing.T) {
 	assert.NotContains(t, err.Error(), "\x1b")
 }
 
+// The second apply starts while the first one's create is in flight.
+func TestApplyRefusesToOverlapAnother(t *testing.T) {
+	setupBedrockTest(t)
+	setUserCacheDir(t)
+	t.Setenv("ANTHROPIC_API_KEY", "fake-first-party-key")
+	dir := t.TempDir()
+	tree := filepath.Join(dir, "tree")
+	acctest.WriteTree(t, tree, map[string]string{"memory_stores/m.yml": "description: notes\n"})
+	run := func(args string) error {
+		root := bedrockTestRoot(nil)
+		root.Commands = append(root.Commands, &cli.Command{
+			Name:   "apply",
+			Flags:  []cli.Flag{&cli.BoolFlag{Name: "yes"}, &cli.BoolFlag{Name: "dry-run"}, &cli.StringFlag{Name: "lock-file"}},
+			Action: handleApply,
+		})
+		return runRoot(root, "apply "+args+" "+tree)
+	}
+	lockFile := "--lock-file " + filepath.Join(dir, claude.Registry().LockfileName())
+
+	var overlapping, dryRun, otherLockfile error
+	creating := false
+	orig := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = orig })
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost && !creating {
+			creating = true
+			overlapping = run("--yes " + lockFile)
+			dryRun = run("--dry-run " + lockFile)
+			otherLockfile = run("--yes --lock-file " + filepath.Join(dir, "other.json"))
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(fakeMemoryStore)),
+			Request:    req,
+		}, nil
+	})
+
+	_, err := captureStdout(t, func() error { return run("--yes " + lockFile) })
+
+	require.NoError(t, err)
+	assert.ErrorContains(t, overlapping, "another `ant apply` is using")
+	assert.NoError(t, dryRun)
+	assert.NoError(t, otherLockfile)
+	_, err = captureStdout(t, func() error { return run("--yes " + lockFile) })
+	assert.NoError(t, err, "the lock outlived the apply that held it")
+}
+
 const (
 	fakeAgentID       = "agent_01AAAAAAAAAAAAAAAAAAAAAA"
 	fakeRole          = `{"role_arn":"arn:aws:iam::000000000000:role/example","type":"aws_role"}`
