@@ -249,10 +249,10 @@ func TestWebPageInsteadOfJSON(t *testing.T) {
 			defer server.Close()
 			options, err := flagOptions(&cli.Command{}, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatComma, EmptyBody, true)
 			require.NoError(t, err)
-			client := anthropic.NewClient(option.WithBaseURL(server.URL))
 
+			var client anthropic.Client
 			var res []byte
-			err = client.Get(t.Context(), "", nil, &res, append(options, option.WithHeader("Accept", tt.accept))...)
+			err = client.Get(t.Context(), "", nil, &res, append(options, option.WithBaseURL(server.URL), option.WithHeader("Accept", tt.accept))...)
 
 			if tt.wantErr == "" {
 				require.NoError(t, err)
