@@ -485,7 +485,7 @@ func (f *Flag[T]) IsSet() bool {
 }
 
 func (f *Flag[T]) Names() []string {
-	return cli.FlagNames(f.Name, f.Aliases)
+	return append([]string{f.Name}, f.Aliases...)
 }
 
 // Implementation for the cli.VisibleFlag interface

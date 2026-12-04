@@ -877,6 +877,13 @@ func TestInvalidValueMessages(t *testing.T) {
 	}
 }
 
+func TestFlagNames(t *testing.T) {
+	t.Parallel()
+
+	flag := &Flag[string]{Name: "output", Aliases: []string{"o"}}
+	assert.Equal(t, []string{"output", "o"}, flag.Names())
+}
+
 func TestFlagTypeNames(t *testing.T) {
 	t.Parallel()
 

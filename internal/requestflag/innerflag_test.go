@@ -137,6 +137,13 @@ func TestWithInnerFlags(t *testing.T) {
 	assert.Empty(t, cmd.VisibleFlags(), "hiding the outer flag hides its inner flags")
 }
 
+func TestInnerFlagNames(t *testing.T) {
+	t.Parallel()
+
+	flag := &InnerFlag[string]{Name: "outer.inner", Aliases: []string{"i"}}
+	assert.Equal(t, []string{"outer.inner", "i"}, flag.Names())
+}
+
 func TestInnerFlagTypeNames(t *testing.T) {
 	t.Parallel()
 
