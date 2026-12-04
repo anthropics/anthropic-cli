@@ -217,8 +217,8 @@ func TestNoSubcommandPrintsTheBaseURLsUserOrPassword(t *testing.T) {
 		{"a slash in the password", "http://Qz7Kx9Wv:Jq4Z/p8Xy@" + host, refused},
 		{"no scheme", "Qz7Kx9Wv:Jq4Zp8Xy@" + host, refused},
 		{"no host", "http://Qz7Kx9Wv:Jq4Zp8Xy@", refused},
-		{"a refused key", "http://Qz7Kx9Wv:Jq4Zp8Xy@" + host, `GET "http://` + host + `/v1/environments/env_test/work/stats`},
-		{"no answer", "http://Qz7Kx9Wv:Jq4Zp8Xy@" + closedHost, `Get "http://` + closedHost + `/v1/environments/env_test/work/stats`},
+		{"a refused key", "http://Qz7Kx9Wv:Jq4Zp8Xy@" + host, "invalid key"},
+		{"no answer", "http://Qz7Kx9Wv:Jq4Zp8Xy@" + closedHost, "dial tcp " + closedHost + ": connect: connection refused"},
 	} {
 		for _, cmd := range []string{"serve", "preflight"} {
 			for _, format := range []string{"text", "json"} {

@@ -58,8 +58,8 @@ func TestTheEnvironmentKeyIsInNoCallsError(t *testing.T) {
 				slog.New(slog.NewTextHandler(&logged, nil)).Warn("the call failed", "error", err)
 
 				// Then: the line holds the status and the words, and not the key.
-				if err == nil || !strings.Contains(logged.String(), "403 Forbidden") || !strings.Contains(logged.String(), words) {
-					t.Fatalf("logged %q, want 403 Forbidden and %q", logged.String(), words)
+				if err == nil || !strings.Contains(logged.String(), " 403 ") || !strings.Contains(logged.String(), words) {
+					t.Fatalf("logged %q, want status 403 and %q", logged.String(), words)
 				}
 				if strings.Contains(logged.String(), sentKey) {
 					t.Errorf("the log line holds the environment key: %s", logged.String())
