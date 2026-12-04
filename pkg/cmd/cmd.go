@@ -21,6 +21,14 @@ var (
 	CommandErrorBuffer bytes.Buffer
 )
 
+var environmentVariables = map[string]string{
+	"ANTHROPIC_API_KEY":    "A credential for API requests",
+	"ANTHROPIC_AUTH_TOKEN": "A credential for API requests",
+	"FORCE_COLOR":          "Color the output, even when it is piped. 0 or false turns color off. Overrides every other color setting",
+	"NO_COLOR":             "Do not color the output",
+	"PAGER":                "The program that pages long output (default: less)",
+}
+
 func init() {
 	Command = &cli.Command{
 		Name:      "ant",
@@ -1486,6 +1494,9 @@ func init() {
 		HideHelpCommand: true,
 	}
 	setLipGlossColorProfile()
+	Command.Metadata = map[string]any{"EnvironmentVariables": environmentVariables}
+	Command.CustomRootCommandHelpTemplate = cli.RootCommandHelpTemplate + environmentVariablesHelp
+	docs.MarkdownDocTemplate += environmentVariablesManpage
 }
 
 func generateManpages(ctx context.Context, c *cli.Command) error {

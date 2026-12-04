@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	docs "github.com/urfave/cli-docs/v3"
 	"github.com/urfave/cli/v3"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
@@ -27,6 +28,24 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
+
+func TestHelpAndManpageListVariablesAddedAfterInit(t *testing.T) {
+	environmentVariables["ADDED_AFTER_INIT"] = "Added by hand-written code"
+	var help bytes.Buffer
+	Command.Writer = &help
+	t.Cleanup(func() {
+		delete(environmentVariables, "ADDED_AFTER_INIT")
+		Command.Writer = os.Stdout
+	})
+
+	helpErr := Command.Run(t.Context(), []string{Command.Name, "--help"})
+	manpage, manpageErr := docs.ToManWithSection(Command, 1)
+
+	require.NoError(t, helpErr)
+	require.NoError(t, manpageErr)
+	assert.Contains(t, help.String(), "Added by hand-written code")
+	assert.Contains(t, manpage, "Added by hand-written code")
+}
 
 func TestStreamOutput(t *testing.T) {
 	t.Setenv("PAGER", "cat")
