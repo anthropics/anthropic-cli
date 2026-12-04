@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/jsonview"
 	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
@@ -530,15 +532,48 @@ func streamToPagerWithPipe(label string, generateOutput func(w *os.File) error) 
 		return err
 	}
 
-	outputErr := generateOutput(w)
+	return feedPager(w, generateOutput, cmd.Wait)
+}
 
-	w.Close()
-	waitErr := cmd.Wait()
+// feedPager returns once the pager has exited, so that it never shares the terminal with the user's shell.
+func feedPager(input *os.File, generateOutput func(w *os.File) error, wait func() error) error {
+	// Ctrl-C reaches the pager too, and some pagers, such as less, stay open.
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
 
-	if outputErr != nil && !strings.Contains(outputErr.Error(), "broken pipe") {
-		return outputErr
+	outputErr := make(chan error, 1)
+	go func() {
+		outputErr <- generateOutput(input)
+		input.Close()
+	}()
+
+	waitErr := wait()
+	signal.Stop(interrupts)
+
+	select {
+	case <-interrupts:
+		return dieOfInterrupt()
+	default:
+	}
+
+	select {
+	case err := <-outputErr:
+		// A failed write to the pager only means that the user quit it early.
+		var pathErr *os.PathError
+		if err != nil && !(errors.As(err, &pathErr) && pathErr.Path == input.Name()) {
+			return err
+		}
+	default:
 	}
 	return waitErr
+}
+
+// dieOfInterrupt raises the signal again, because a shell loop around the command goes on after a mere exit code.
+func dieOfInterrupt() error {
+	if self, err := os.FindProcess(os.Getpid()); err == nil && self.Signal(os.Interrupt) == nil {
+		time.Sleep(time.Second) // The signal arrives asynchronously.
+	}
+	return cli.Exit("", 130)
 }
 
 func streamToStdout(stdout *os.File, generateOutput func(w *os.File) error) error {
