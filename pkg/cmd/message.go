@@ -597,6 +597,7 @@ func handleMessagesCreate(ctx context.Context, cmd *cli.Command) error {
 			RawOutput:      cmd.Root().Bool("raw-output"),
 			Title:          "messages create",
 			Transform:      transform,
+			stream:         true,
 		})
 	} else {
 		var res []byte

@@ -214,5 +214,6 @@ func handleBetaSessionsThreadsEventsStream(ctx context.Context, cmd *cli.Command
 		RawOutput:      cmd.Root().Bool("raw-output"),
 		Title:          "beta:sessions:threads:events stream",
 		Transform:      transform,
+		stream:         true,
 	})
 }

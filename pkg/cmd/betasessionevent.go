@@ -368,5 +368,6 @@ func handleBetaSessionsEventsStream(ctx context.Context, cmd *cli.Command) error
 		RawOutput:      cmd.Root().Bool("raw-output"),
 		Title:          "beta:sessions:events stream",
 		Transform:      transform,
+		stream:         true,
 	})
 }

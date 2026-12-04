@@ -742,6 +742,7 @@ type ShowJSONOpts struct {
 
 	isListItem    bool     // whether the result is one of the items of a list or a stream
 	pagerTerminal *os.File // where the pager that Stdout feeds shows the output; nil without a pager
+	stream        bool     // whether the items are events, which a terminal shows as they arrive
 }
 
 func (o ShowJSONOpts) useColors() bool {
@@ -820,7 +821,8 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 	opts.setDefaults()
 
 	if opts.Format == "explore" {
-		if isTerminal(opts.Stdout) {
+		// The explorer waits for a screenful of items, so a stream opens it only on request.
+		if isTerminal(opts.Stdout) && (opts.ExplicitFormat || !opts.stream) {
 			return jsonview.ExploreJSONStream[safeItem](opts.Title, &safeIterator[T]{Iterator: iter})
 		}
 		if opts.ExplicitFormat {
@@ -856,6 +858,14 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		isEmpty = false
 		itemsToDisplay -= 1
 		numberOfNewlines += countTerminalLines(json, terminalWidth)
+
+		if opts.stream && isTerminal(opts.Stdout) {
+			if _, err := opts.Stdout.Write(output); err != nil {
+				return err
+			}
+			output = nil
+			continue
+		}
 
 		// If the output won't fit in the terminal window, stream it to a pager. Other output has no window to fill, so
 		// it streams from the first item, and the reader of a slow stream gets each item as it arrives.

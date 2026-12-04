@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -11,8 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -761,6 +764,43 @@ func TestPagedItemsFollowTheColorDecision(t *testing.T) {
 			require.Len(t, lines, 100)
 			assert.Equal(t, test.wantColor, strings.Contains(lines[0], "\x1b["))
 			assert.Equal(t, test.wantColor, strings.Contains(lines[99], "\x1b["))
+		})
+	}
+}
+
+func TestTerminalShowsEventsAsTheyArrive(t *testing.T) {
+	for _, format := range []string{"json", "explore"} {
+		t.Run(format, func(t *testing.T) {
+			t.Setenv("NO_COLOR", "1")
+			t.Setenv("PAGER", "cat")
+			// This terminal has no rows, so no output fits on its screen.
+			stdoutIsTerminal(t)
+			shown := make(chan string)
+			go func(screen *os.File) {
+				for lines := bufio.NewScanner(screen); lines.Scan(); {
+					shown <- lines.Text()
+				}
+			}(os.Stdout)
+			awaited := 0
+			events := &watchedIterator[int]{
+				sliceIterator: sliceIterator[int]{items: []int{1, 2, 3}},
+				beforeNext: func() {
+					if awaited > 0 {
+						select {
+						case line := <-shown:
+							require.Equal(t, strconv.Itoa(awaited), line)
+						case <-time.After(5 * time.Second):
+							require.FailNow(t, "an event was not shown before the next one was awaited")
+						}
+					}
+					awaited++
+				},
+			}
+
+			err := ShowJSONIterator(events, -1, ShowJSONOpts{Format: format, stream: true})
+
+			require.NoError(t, err)
+			assert.Equal(t, 4, awaited)
 		})
 	}
 }
