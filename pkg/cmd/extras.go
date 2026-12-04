@@ -4,6 +4,7 @@ package cmd
 // must survive a regen lives here rather than in the generated files.
 
 import (
+	"cmp"
 	"os"
 	"strings"
 
@@ -28,13 +29,20 @@ func extraClientFlagsFromCmd(cmd *cli.Command) extraClientFlags {
 	return extraClientFlags{
 		// A subcommand's --base-url (e.g. beta:worker) means the same thing as the
 		// root's and is meant to override it, so the leaf-first lookup is right.
-		BaseURL: cmd.String("base-url"),
+		BaseURL: cmp.Or(cmd.String("base-url"), os.Getenv("ANTHROPIC_BASE_URL")),
 		// A subcommand's --workspace-id is a different parameter: on the admin
 		// commands it is the workspace being operated on (`/workspaces/{workspace_id}`
 		// or a body field), not the `anthropic-workspace-id` header that scopes the
 		// credential. Only the root flag / ANTHROPIC_WORKSPACE_ID feeds the header.
 		WorkspaceID: cmd.Root().String("workspace-id"),
 	}
+}
+
+// profileFlagInUse reports whether --profile chooses the credential for requests.
+// Its token isn't sent to ANTHROPIC_BASE_URL, which callers unset because the Go
+// SDK reads it too.
+func profileFlagInUse(root *cli.Command) bool {
+	return root.String("profile") != "" && !credentialFromStdin(root, "api-key") && !credentialFromStdin(root, "auth-token")
 }
 
 // checkBaseURLEnv reports an ANTHROPIC_BASE_URL without a scheme. If flag (""
@@ -61,12 +69,16 @@ func (o extraClientFlags) requestOptions() []option.RequestOption {
 }
 
 // customHeadersFromEnv reads ANTHROPIC_CUSTOM_HEADERS, which
-// WithoutEnvironmentDefaults keeps the SDK from reading.
-func customHeadersFromEnv() []option.RequestOption {
+// WithoutEnvironmentDefaults keeps the SDK from reading. A credential in it
+// doesn't replace that of a profile named by --profile.
+func customHeadersFromEnv(root *cli.Command) []option.RequestOption {
 	var opts []option.RequestOption
 	for _, line := range strings.Split(os.Getenv("ANTHROPIC_CUSTOM_HEADERS"), "\n") {
-		if name, value, ok := strings.Cut(line, ":"); ok {
-			opts = append(opts, option.WithHeader(strings.TrimSpace(name), strings.TrimSpace(value)))
+		name, value, ok := strings.Cut(line, ":")
+		name = strings.TrimSpace(name)
+		credential := strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "X-Api-Key")
+		if ok && !(credential && profileFlagInUse(root)) {
+			opts = append(opts, option.WithHeader(name, strings.TrimSpace(value)))
 		}
 	}
 	return opts
@@ -82,21 +94,11 @@ func init() {
 	Command.Before = otelBefore
 	Command.After = otelAfter
 
-	// cmd.go declares --base-url without an env source and the SDK's own
-	// env handling is disabled (WithoutEnvironmentDefaults), so attach
-	// ANTHROPIC_BASE_URL here. TestBaseURLEnvRealTree fails if a regen
-	// reshapes the flag and this patch stops applying.
+	// No env source, so that a typed --base-url differs from ANTHROPIC_BASE_URL,
+	// which extraClientFlagsFromCmd reads.
 	for _, f := range Command.Flags {
 		if sf, ok := f.(*cli.StringFlag); ok && sf.Name == "base-url" {
-			sf.Sources = cli.EnvVars("ANTHROPIC_BASE_URL")
-			validate := sf.Validator
-			sf.Validator = func(baseURL string) error {
-				// checkBaseURLEnv checks the variable, in the commands that use it.
-				if baseURL == os.Getenv("ANTHROPIC_BASE_URL") {
-					return nil
-				}
-				return validate(baseURL)
-			}
+			sf.Usage += ". Defaults to ANTHROPIC_BASE_URL (not used with --profile), then the profile's base_url."
 		}
 	}
 	Command.Flags = append(Command.Flags,
@@ -109,9 +111,9 @@ func init() {
 			Usage: "Read the bearer auth token from standard input. Consumes stdin, so the request body must come from flags.",
 		},
 		&cli.StringFlag{
-			Name:    "profile",
-			Usage:   "Named auth profile to use (default: active profile from active_config)",
-			Sources: cli.EnvVars("ANTHROPIC_PROFILE"),
+			Name: "profile",
+			// No env source, so that IsSet tells the flag from the variable.
+			Usage: "Named auth profile to use, even if ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set. Defaults to ANTHROPIC_PROFILE, then the active profile from active_config.",
 		},
 		&cli.StringFlag{
 			Name:    "identity-token",

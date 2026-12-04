@@ -331,8 +331,8 @@ func profileInUse(cmd *cli.Command) *config.Config {
 	cfg, explicit := loadProfileIfUsable(cmd)
 	root := cmd.Root()
 	fed := federationFromRoot(root)
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	switch {
 	case cfg == nil, apiKeySet, authTokenSet:
 		return nil
@@ -350,8 +350,8 @@ func profileInUse(cmd *cli.Command) *config.Config {
 // Google Cloud tier, by the client's own precedence.
 func googleCloudInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !googleCloudFromRoot(root).AnySet() {
 		return false
 	}
@@ -365,8 +365,8 @@ func googleCloudInUse(cmd *cli.Command) bool {
 // by the client's own precedence.
 func awsInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !awsFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() {
 		return false
 	}
@@ -380,8 +380,8 @@ func awsInUse(cmd *cli.Command) bool {
 // tier, by the client's own precedence.
 func foundryInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !foundryFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() || awsFromRoot(root).AnySet() {
 		return false
 	}
@@ -393,8 +393,8 @@ func foundryInUse(cmd *cli.Command) bool {
 
 func bedrockInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !bedrockFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() || awsFromRoot(root).AnySet() || foundryFromRoot(root).AnySet() {
 		return false
 	}
@@ -421,8 +421,8 @@ func describeOrigin(cmd *cli.Command, o core.Origin) render.OriginSummary {
 	c := render.OriginSummary{Host: hostOf(o.BaseURL), Organization: o.OrganizationID, Workspace: o.WorkspaceID}
 	root := cmd.Root()
 	cfg := profileInUse(cmd)
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	switch {
 	case cfg != nil:
 		name, dir := activeProfile(cmd)

@@ -51,6 +51,9 @@ var (
 )
 
 func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
+	if profileFlagInUse(cmd.Root()) {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
 	if err := checkBaseURLEnv(cmd.String("base-url")); err != nil {
 		// TODO: same os.Exit wart as the OAuth resolution failure below.
 		fmt.Fprintln(os.Stderr, err)
@@ -105,8 +108,10 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	// federation env vars and the Google Cloud, AWS, Foundry and Bedrock
 	// settings (you asked for it), but those beat a profile that just happened
 	// to be lying around in active_config.
-	apiKey, apiKeySet := directCredential("api-key")
-	authToken, authTokenSet := directCredential("auth-token")
+	// With --profile itself, unlike ANTHROPIC_PROFILE, ANTHROPIC_API_KEY and
+	// ANTHROPIC_AUTH_TOKEN are not used at all.
+	apiKey, apiKeySet := anthropicCredential(root, "api-key")
+	authToken, authTokenSet := anthropicCredential(root, "auth-token")
 	cfg, profileExplicit := loadProfileIfUsable(root)
 	fed := federationFromRoot(root)
 	fedAnySet := fed.AnySet()
@@ -116,7 +121,7 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	fd := foundryFromRoot(root)
 	br := bedrockFromRoot(root)
 	extra := extraClientFlagsFromCmd(cmd)
-	customHeaders := customHeadersFromEnv()
+	customHeaders := customHeadersFromEnv(root)
 	apiKeySrc, authTokenSrc, envVar := "", "", ""
 	if apiKeySet {
 		apiKeySrc = credentialSourceLabel(root, "api-key")
@@ -301,10 +306,7 @@ func warnIfMultipleAuthSources(on []string, hasProfile bool, envVar, profile str
 }
 
 // profileIsExplicit reports whether the profile is named by --profile or
-// ANTHROPIC_PROFILE rather than resolved from
-// active_config / "default". --profile is a global flag (extras.go)
-// with Sources: ANTHROPIC_PROFILE, so IsSet covers both; the LookupEnv branch
-// is a defensive fallback for callers passing a Command not yet Run() (or nil).
+// ANTHROPIC_PROFILE rather than resolved from active_config / "default".
 func profileIsExplicit(cmd *cli.Command) bool {
 	if cmd != nil && cmd.Root().IsSet("profile") {
 		return true

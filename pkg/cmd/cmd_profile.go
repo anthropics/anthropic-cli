@@ -69,13 +69,22 @@ func requireProfile(dir, name string) error {
 }
 
 // requireNamedProfile fails if --profile or ANTHROPIC_PROFILE names a profile
-// that doesn't exist.
+// that doesn't exist, or --profile names one that can't sign in.
 func requireNamedProfile(c *cli.Command) error {
 	profile, dir := activeProfile(c)
 	if profile == "" || !profileIsExplicit(c) {
 		return nil
 	}
-	return requireProfile(dir, profile)
+	if err := requireProfile(dir, profile); err != nil || c.Root().String("profile") == "" {
+		return err
+	}
+	if _, err := config.LoadProfile(dir, profile); err != nil {
+		return err
+	}
+	if cfg, _ := loadProfileIfUsable(c); cfg == nil {
+		return fmt.Errorf("profile %q isn't logged in. Run `ant auth login --profile %s`", profile, profile)
+	}
+	return nil
 }
 
 func profileList(ctx context.Context, c *cli.Command) error {
@@ -172,9 +181,9 @@ func profileGet(ctx context.Context, c *cli.Command) error {
 }
 
 func profileSet(ctx context.Context, c *cli.Command) error {
-	if err := checkBaseURLEnv(""); err != nil {
-		return err
-	}
+	// LoadProfile fills a missing base_url from the variable, and this command
+	// saves what it loads.
+	os.Unsetenv("ANTHROPIC_BASE_URL")
 	if c.Args().Len() != 2 {
 		return fmt.Errorf("usage: ant profile set <key> <value>")
 	}

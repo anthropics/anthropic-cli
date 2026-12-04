@@ -96,15 +96,13 @@ func init() {
 						Sources: cli.EnvVars("ANTHROPIC_CONSOLE_URL"),
 					},
 					&cli.StringFlag{
-						Name:    "base-url",
-						Usage:   "API base URL for token exchange (default: " + defaultBaseURL + ")",
-						Sources: cli.EnvVars("ANTHROPIC_BASE_URL"),
+						Name:  "base-url",
+						Usage: "API base URL for token exchange (default: " + defaultBaseURL + ")",
 						// Hidden so --help lists --base-url once (the root
-						// command also defines it as a global flag). Kept as a
-						// local flag for the ANTHROPIC_BASE_URL env source,
-						// which the global flag doesn't provide. No Value: —
-						// resolveBaseURL falls through to the profile's
-						// base_url then defaultBaseURL.
+						// command also defines it as a global flag). No env
+						// source or Value: authLogin falls through to
+						// ANTHROPIC_BASE_URL, the profile's base_url, then
+						// defaultBaseURL.
 						Hidden: true,
 					},
 					&cli.BoolFlag{
@@ -191,9 +189,6 @@ ANTHROPIC_BASE_URL when the profile sets one) for use as a .env file.`,
 }
 
 func authLogin(ctx context.Context, c *cli.Command) error {
-	if err := checkBaseURLEnv(c.String("base-url")); err != nil {
-		return err
-	}
 	profile, dir := activeProfile(c)
 	debug := c.Bool("debug")
 
@@ -206,6 +201,14 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	// the same profile; the race window is bounded by user approval latency.
 	_, statErr := os.Stat(config.ProfilePath(dir, profile))
 	bootstrapping := errors.Is(statErr, fs.ErrNotExist)
+	if !bootstrapping && c.Root().String("profile") != "" && c.String("console-url") == "" {
+		// The variable still applies to a new profile, which saves it, and with a
+		// Console URL, which must be for the same deployment.
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
+	if err := checkBaseURLEnv(c.String("base-url")); err != nil {
+		return err
+	}
 	if bootstrapping {
 		fmt.Fprintf(os.Stderr, "Creating profile %q.\n", profile)
 	}
@@ -228,7 +231,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	if config.RequireSecureTokenEndpoint(consoleURL) != nil {
 		return fmt.Errorf("refusing to sign in through non-https console URL %q", consoleURL)
 	}
-	baseURL := resolveBaseURL(c.String("base-url"), prev)
+	baseURL := resolveBaseURL(cmp.Or(c.String("base-url"), os.Getenv("ANTHROPIC_BASE_URL")), prev)
 	if err := config.RequireSecureTokenEndpoint(baseURL); err != nil {
 		return err
 	}
@@ -457,7 +460,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 			}
 			cfg.AuthenticationInfo.UserOAuth.Scope = scope
 		}
-		if c.IsSet("base-url") && baseURL != defaultBaseURL {
+		if baseURL != defaultBaseURL {
 			cfg.BaseURL = baseURL
 		}
 		if c.IsSet("console-url") {
@@ -528,7 +531,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	if data, err := os.ReadFile(config.ActiveConfigPath(dir)); err == nil {
 		prevActive = strings.TrimSpace(string(data))
 	}
-	wantActivate := c.Root().IsSet("profile") || prevActive == ""
+	wantActivate := profileIsExplicit(c) || prevActive == ""
 	activated := false
 	if wantActivate && prevActive != profile {
 		if err := config.SetActiveProfile(dir, profile); err != nil {
@@ -568,6 +571,9 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 }
 
 func authLogout(ctx context.Context, c *cli.Command) error {
+	if c.Root().String("profile") != "" {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
 	if err := checkBaseURLEnv(""); err != nil {
 		return err
 	}
@@ -669,6 +675,9 @@ func readCredentials(cfg *config.Config, dir, profile string) (storedCredentials
 }
 
 func authStatus(ctx context.Context, c *cli.Command) error {
+	if profileFlagInUse(c.Root()) {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
 	dir := config.DefaultDir()
 	profile, profileSource := activeProfileWithSource(c, dir)
 
@@ -690,8 +699,8 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	if err := applyStdinCredential(root); err != nil {
 		return err
 	}
-	apiKey, apiKeySet := directCredential("api-key")
-	authToken, authTokenSet := directCredential("auth-token")
+	apiKey, apiKeySet := anthropicCredential(root, "api-key")
+	authToken, authTokenSet := anthropicCredential(root, "auth-token")
 	fed := federationFromRoot(root)
 	fedReady := fed.AnySet() && len(fed.Missing()) == 0
 	fedMissing := fed.Missing()
@@ -1063,9 +1072,7 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 
 // activeProfileWithSource mirrors activeProfile but returns a human-readable
 // description of which tier resolved the active profile, for use in status
-// output. The global --profile flag's Sources include ANTHROPIC_PROFILE, so
-// IsSet covers both; the LookupEnv branch is a defensive fallback for callers
-// that pass a Command not yet Run() (or nil).
+// output.
 func activeProfileWithSource(c *cli.Command, dir string) (profile, source string) {
 	const explicitSrc = "from --profile / ANTHROPIC_PROFILE"
 	if c != nil && c.Root().IsSet("profile") {
@@ -1152,6 +1159,9 @@ func formatRemaining(d time.Duration) string {
 const printCredentialsRefreshThreshold = 120 * time.Second
 
 func authPrintCredentials(ctx context.Context, c *cli.Command) error {
+	if c.Root().String("profile") != "" {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
 	if err := checkBaseURLEnv(""); err != nil {
 		return err
 	}

@@ -211,6 +211,17 @@ func TestAuthStatusEnvOverrideWarning(t *testing.T) {
 			assert.Contains(t, out, envVar+" is set in your environment and overrides the logged-in profile.")
 			assert.Contains(t, out, "unset "+envVar)
 		})
+
+		t.Run(envVar+" does not warn with --profile", func(t *testing.T) {
+			clearCredentialEnv(t)
+			t.Setenv(envVar, "secret-env")
+
+			out := status(t, "--profile", "work")
+
+			assert.Regexp(t, `\(active\) \* Profile`, out)
+			assert.NotRegexp(t, `\(active\) \* `+envVar, out)
+			assert.NotContains(t, out, "is set in your environment")
+		})
 	}
 
 	for _, flag := range []string{"--api-key-stdin", "--auth-token-stdin"} {

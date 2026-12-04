@@ -235,6 +235,7 @@ func TestProfileSetOrgClearsWorkspace(t *testing.T) {
 // TestMissingProfile runs the real binary, because getDefaultRequestOptions
 // exits the process.
 func TestMissingProfile(t *testing.T) {
+	const loggedOut = "profile \"out\" isn't logged in. Run `ant auth login --profile out`\n"
 	const missing = "profile \"nosuch\" doesn't exist. Run `ant auth login --profile nosuch` to create it\n"
 	for _, tc := range []struct {
 		name       string
@@ -258,6 +259,12 @@ func TestMissingProfile(t *testing.T) {
 			name: "ANTHROPIC_PROFILE and an API key", argv: []string{"models", "list"},
 			env: map[string]string{"ANTHROPIC_PROFILE": "nosuch", "ANTHROPIC_API_KEY": "sk-env"},
 		},
+		{
+			name: "logged out, with other credential sources", argv: []string{"--profile", "out", "models", "list"},
+			env:        map[string]string{"ANTHROPIC_API_KEY": "sk-env", "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_x", "ANTHROPIC_FOUNDRY_API_KEY": "k"},
+			wantStderr: loggedOut,
+		},
+		{name: "logged out, from ANTHROPIC_PROFILE", env: map[string]string{"ANTHROPIC_PROFILE": "out"}, argv: []string{"models", "list"}},
 		{name: "empty ANTHROPIC_PROFILE", env: map[string]string{"ANTHROPIC_PROFILE": ""}, argv: []string{"models", "list"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -265,6 +272,9 @@ func TestMissingProfile(t *testing.T) {
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
+			require.NoError(t, config.SaveProfile(os.Getenv("ANTHROPIC_CONFIG_DIR"), "out", &config.Config{AuthenticationInfo: &config.AuthenticationInfo{
+				Type: config.AuthenticationTypeUserOAuth, UserOAuth: &config.UserOAuth{ClientID: "c"},
+			}}))
 			var requests atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
@@ -287,6 +297,23 @@ func TestMissingProfile(t *testing.T) {
 			require.Error(t, err)
 			assert.Equal(t, tc.wantStderr+"exit status 1\n", stderr.String())
 			assert.Zero(t, requests.Load())
+		})
+	}
+}
+
+func TestProfileSetDoesNotSaveBaseURLEnv(t *testing.T) {
+	for _, args := range [][]string{{"--profile", "work"}, nil} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			clearCredentialEnv(t)
+			dir := os.Getenv("ANTHROPIC_CONFIG_DIR")
+			activeProfileWork(t, dir)
+			t.Setenv("ANTHROPIC_BASE_URL", "https://env.invalid")
+
+			require.NoError(t, run(t, profileCmd(), append(args, "profile", "set", "workspace_id", "wrkspc_x")...))
+
+			saved := string(mustRead(t, config.ProfilePath(dir, "work")))
+			assert.Contains(t, saved, "wrkspc_x")
+			assert.NotContains(t, saved, "base_url")
 		})
 	}
 }
