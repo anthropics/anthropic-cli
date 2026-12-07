@@ -107,7 +107,7 @@ var (
 type JSONView interface {
 	GetPath() string
 	GetData() gjson.Result
-	Update(tea.Msg, bool) tea.Cmd
+	Update(tea.Msg) tea.Cmd
 	View() string
 	Resize(width, height int)
 }
@@ -128,7 +128,7 @@ func (tv *TableView) GetPath() string       { return tv.path }
 func (tv *TableView) GetData() gjson.Result { return tv.data }
 func (tv *TableView) View() string          { return tv.table.View() }
 
-func (tv *TableView) Update(msg tea.Msg, raw bool) tea.Cmd {
+func (tv *TableView) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	tv.table, cmd = tv.table.Update(msg)
 
@@ -140,58 +140,51 @@ func (tv *TableView) Update(msg tea.Msg, raw bool) tea.Cmd {
 		// Load more when we're at the last row
 		if cursor == totalRows-1 {
 			tv.isLoading = true
-			return tv.loadMoreData(raw)
+			return tv.loadMoreData()
 		}
 	}
 
 	return cmd
 }
 
-func (tv *TableView) loadMoreData(raw bool) tea.Cmd {
-	return func() tea.Msg {
-		if tv.iterator == nil {
-			return nil
-		}
+type itemLoadedMsg struct {
+	view *TableView
+	item gjson.Result
+}
 
+func (tv *TableView) loadMoreData() tea.Cmd {
+	return func() tea.Msg {
 		if !tv.iterator.Next() {
-			tv.isLoading = false
 			return tv.iterator.Err()
 		}
 
-		obj := tv.iterator.Current()
-		var result gjson.Result
-		if jsonBytes, err := marshalItem(obj); err != nil {
+		jsonBytes, err := marshalItem(tv.iterator.Current())
+		if err != nil {
 			return err
-		} else {
-			result = gjson.ParseBytes(jsonBytes)
 		}
-
-		if !result.Exists() {
-			tv.isLoading = false
-			return nil
-		}
-
-		// Add the new item to our data
-		tv.rowData = append(tv.rowData, result)
-
-		// Add new row to the table
-		newRow := table.Row{formatValue(result, raw)}
-
-		// For array of objects, we need to format according to columns
-		if len(tv.columns) > 1 && result.IsObject() {
-			newRow = objectRow(result, tv.columns, raw)
-		}
-
-		rows := tv.table.Rows()
-		rows = append(rows, newRow)
-		tv.table.SetRows(rows)
-
-		// Resize columns to accommodate the new data
-		tv.Resize(tv.width, tv.height)
-
-		tv.isLoading = false
-		return nil
+		return itemLoadedMsg{view: tv, item: gjson.ParseBytes(jsonBytes)}
 	}
+}
+
+func (tv *TableView) addItem(item gjson.Result, raw bool) {
+	tv.isLoading = false
+	if !item.Exists() {
+		return
+	}
+
+	tv.rowData = append(tv.rowData, item)
+	tv.table.SetRows(append(tv.table.Rows(), tv.itemRow(item, raw)))
+
+	// Resize columns to accommodate the new data
+	tv.Resize(tv.width, tv.height)
+}
+
+func (tv *TableView) itemRow(item gjson.Result, raw bool) table.Row {
+	// For array of objects, we need to format according to columns
+	if len(tv.columns) > 1 && item.IsObject() {
+		return objectRow(item, tv.columns, raw)
+	}
+	return table.Row{formatValue(item, raw)}
 }
 
 func (tv *TableView) Resize(width, height int) {
@@ -265,7 +258,7 @@ func (tv *TextView) GetPath() string       { return tv.path }
 func (tv *TextView) GetData() gjson.Result { return tv.data }
 func (tv *TextView) View() string          { return tv.viewport.View() }
 
-func (tv *TextView) Update(msg tea.Msg, raw bool) tea.Cmd {
+func (tv *TextView) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	tv.viewport, cmd = tv.viewport.Update(msg)
 	return cmd
@@ -275,12 +268,11 @@ func (tv *TextView) Resize(width, height int) {
 	h := max(0, height-heightOffset)
 	if !tv.ready {
 		tv.viewport = viewport.New(width, h)
-		tv.viewport.SetContent(wordwrap.String(tv.data.String(), width))
 		tv.ready = true
-		return
 	}
 	tv.viewport.Width = width
 	tv.viewport.Height = h
+	tv.viewport.SetContent(wordwrap.String(tv.data.String(), width))
 }
 
 type JSONViewer struct {
@@ -399,6 +391,9 @@ func (v *JSONViewer) resize(width, height int) {
 
 func (v *JSONViewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case itemLoadedMsg:
+		msg.view.addItem(msg.item, v.rawMode)
+		return v, nil
 	case tea.WindowSizeMsg:
 		v.resize(msg.Width-borderPadding, msg.Height)
 		return v, nil
@@ -418,7 +413,7 @@ func (v *JSONViewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	return v, v.current().Update(msg, v.rawMode)
+	return v, v.current().Update(msg)
 }
 
 func (v *JSONViewer) getSelectedContent() string {
@@ -503,17 +498,21 @@ func (v *JSONViewer) navigateBack() (tea.Model, tea.Cmd) {
 func (v *JSONViewer) toggleRaw() (tea.Model, tea.Cmd) {
 	v.rawMode = !v.rawMode
 
-	for i, view := range v.stack {
-		viewWithRaw, err := newView(view.GetPath(), view.GetData(), v.rawMode)
+	for _, view := range v.stack {
+		tv, ok := view.(*TableView)
+		if !ok {
+			continue
+		}
+		viewWithRaw, err := newTableView(tv.path, tv.data, v.rawMode)
 		if err != nil {
 			return v, tea.Printf("Error: %s", err)
 		}
-		if newTV, ok := viewWithRaw.(*TableView); ok {
-			if tv, ok := view.(*TableView); ok && tv.iterator != nil {
-				newTV.iterator = tv.iterator
-			}
+		rows := viewWithRaw.table.Rows()
+		// tv.data doesn't have the items that addItem added.
+		for _, item := range tv.rowData[len(rows):] {
+			rows = append(rows, tv.itemRow(item, v.rawMode))
 		}
-		v.stack[i] = viewWithRaw
+		tv.table.SetRows(rows)
 	}
 
 	v.resize(v.width, v.height)
