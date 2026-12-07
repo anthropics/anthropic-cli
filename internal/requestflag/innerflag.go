@@ -22,6 +22,7 @@ type InnerFlag[
 	Usage       string        // usage string for help output
 	Aliases     []string      // aliases that are allowed for this flag
 	Validator   func(T) error // custom function to validate this flag value
+	hasBeenSet  bool          // whether the flag has been set
 
 	OuterFlag   cli.Flag // The flag on which this inner flag will set values
 	InnerField  string   // The inner field which this flag will set
@@ -86,6 +87,7 @@ func (f *InnerFlag[T]) Set(name string, rawVal string) error {
 		} else {
 			return fmt.Errorf("Cannot set inner field on %v", f.OuterFlag)
 		}
+		f.hasBeenSet = true
 		return nil
 	}
 }
@@ -100,11 +102,11 @@ func (f *InnerFlag[T]) String() string {
 }
 
 func (f *InnerFlag[T]) IsSet() bool {
-	return false
+	return f.hasBeenSet
 }
 
 func (f *InnerFlag[T]) Names() []string {
-	return cli.FlagNames(f.Name, f.Aliases)
+	return append([]string{f.Name}, f.Aliases...)
 }
 
 // Implementation for the cli.VisibleFlag interface

@@ -466,6 +466,15 @@ func TestAWSInUse(t *testing.T) {
 		assert.Equal(t, defaultBaseURL, baseURL)
 	})
 
+	t.Run("--profile is in use over an API key in the environment", func(t *testing.T) {
+		setupAWSTest(t)
+		writeAWSTestProfile(t)
+		t.Setenv("ANTHROPIC_API_KEY", "fake-first-party-key")
+		_, baseURL, _ := probe(t, "--profile", "p")
+		assert.Equal(t, "https://profile.invalid", baseURL)
+		assert.Equal(t, "profile p", credentials)
+	})
+
 	t.Run("the implicit profile is not in use", func(t *testing.T) {
 		setupAWSTest(t)
 		writeAWSTestProfile(t)

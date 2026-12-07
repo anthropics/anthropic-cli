@@ -1,14 +1,17 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -149,7 +152,7 @@ func run(t *testing.T, defn *cli.Command, argv ...string) error {
 	t.Helper()
 	app := &cli.Command{
 		Name:     "ant",
-		Flags:    []cli.Flag{&cli.StringFlag{Name: "profile", Sources: cli.EnvVars("ANTHROPIC_PROFILE")}},
+		Flags:    []cli.Flag{&cli.StringFlag{Name: "profile"}},
 		Commands: []*cli.Command{defn},
 	}
 	return app.Run(context.Background(), append([]string{"ant"}, argv...))
@@ -528,8 +531,37 @@ func TestEnvCredentialOverridesProfileNotice(t *testing.T) {
 			name: "API key and --profile", seed: savedProfileWork,
 			env:        map[string]string{"ANTHROPIC_API_KEY": "sk-env"},
 			argv:       []string{"--profile", "work"},
-			wantStderr: "Note: ANTHROPIC_API_KEY is set in your environment and overrides profile \"work\". Unset it to use the profile.\n",
+			wantHeader: "Authorization", wantValue: "Bearer tok-profile",
+		},
+		{
+			name: "API key and --profile after the subcommand", seed: savedProfileWork,
+			env:        map[string]string{"ANTHROPIC_API_KEY": "sk-env"},
+			argv:       []string{"leaf", "--profile", "work"},
+			wantHeader: "Authorization", wantValue: "Bearer tok-profile",
+		},
+		{
+			name: "auth token and --profile", seed: savedProfileWork,
+			env:        map[string]string{"ANTHROPIC_AUTH_TOKEN": "tok-env"},
+			argv:       []string{"--profile", "work"},
+			wantHeader: "Authorization", wantValue: "Bearer tok-profile",
+		},
+		{
+			name: "API key, ANTHROPIC_PROFILE and --profile", seed: savedProfileWork,
+			env:        map[string]string{"ANTHROPIC_API_KEY": "sk-env", "ANTHROPIC_PROFILE": "other"},
+			argv:       []string{"--profile", "work"},
+			wantHeader: "Authorization", wantValue: "Bearer tok-profile",
+		},
+		{
+			name: "API key and an empty --profile", seed: savedProfileWork,
+			env:        map[string]string{"ANTHROPIC_API_KEY": "sk-env"},
+			argv:       []string{"--profile", ""},
 			wantHeader: "Authorization", wantValue: "Bearer sk-env",
+		},
+		{
+			name: "--api-key-stdin and --profile", seed: savedProfileWork,
+			argv:       []string{"--api-key-stdin", "--profile", "work"},
+			wantStderr: "Note: multiple auth sources configured (--api-key-stdin, profile from --profile / ANTHROPIC_PROFILE); using --api-key-stdin per precedence. Run `ant auth status` for details.\n",
+			wantHeader: "Authorization", wantValue: "Bearer sk-stdin",
 		},
 		{
 			name: "API key and ANTHROPIC_PROFILE", seed: savedProfileWork,
@@ -568,7 +600,7 @@ func TestEnvCredentialOverridesProfileNotice(t *testing.T) {
 			stderr, req := runWithCredentialSources(t, tc.seed, tc.env, tc.argv...)
 
 			assert.Equal(t, tc.wantStderr, stderr)
-			assert.Equal(t, []string{tc.wantValue}, req.Header[tc.wantHeader])
+			assert.Equal(t, tc.wantValue, strings.Join(req.Header[tc.wantHeader], ", "))
 		})
 	}
 }
@@ -828,6 +860,72 @@ func TestProfileSetDoesNotPersistDefaultCredentialsPath(t *testing.T) {
 	assert.False(t, hasCredPath, "profile set must not bake the resolved default credentials_path into the config")
 }
 
+// TestAuthLoginWithBaseURLEnv checks which Console and which host get the login.
+// It runs the real binary, because loginCmdDef declares its own flags.
+func TestAuthLoginWithBaseURLEnv(t *testing.T) {
+	requests := make(chan string, 20)
+	serve := func(name string) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests <- name + " " + r.URL.Path + " " + r.PostFormValue("code")
+			_ = json.NewEncoder(w).Encode(tokenResponse{AccessToken: "fake-new", RefreshToken: "fake-refresh", ExpiresIn: 600})
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	env, saved := serve("env"), serve("saved")
+	bin := buildAnt(t)
+
+	for _, tc := range []struct {
+		name         string
+		args         []string
+		env          []string
+		profile      string
+		wantConsole  string
+		want         string
+		wantSavedURL string
+	}{
+		{"existing profile", []string{"--profile", "work"}, nil, "work", defaultConsoleURL, "saved", saved},
+		{"existing profile and --base-url", []string{"--profile", "work", "--base-url", env}, nil, "work", defaultConsoleURL, "env", saved},
+		{"existing profile and ANTHROPIC_CONSOLE_URL", []string{"--profile", "work"}, []string{"ANTHROPIC_CONSOLE_URL=https://console.invalid"}, "work", "https://console.invalid", "env", saved},
+		{"existing profile from ANTHROPIC_PROFILE", nil, []string{"ANTHROPIC_PROFILE=work"}, "work", defaultConsoleURL, "env", saved},
+		{"new profile", []string{"--profile", "new"}, nil, "new", defaultConsoleURL, "env", env},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearCredentialEnv(t)
+			dir := os.Getenv("ANTHROPIC_CONFIG_DIR")
+			require.NoError(t, config.SaveProfile(dir, "work", &config.Config{BaseURL: saved, AuthenticationInfo: &config.AuthenticationInfo{
+				Type: config.AuthenticationTypeUserOAuth, UserOAuth: &config.UserOAuth{ClientID: "fake-client"},
+			}}))
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, append([]string{"auth", "login", "--no-browser", "--callback-port", "0"}, tc.args...)...)
+			cmd.Env = append(os.Environ(), "ANTHROPIC_BASE_URL="+env, "ANTHROPIC_CONSOLE_URL=", "HTTPS_PROXY=http://127.0.0.1:9", "NO_PROXY=", "no_proxy=")
+			cmd.Env = append(cmd.Env, tc.env...)
+			stderr, err := cmd.StderrPipe()
+			require.NoError(t, err)
+			require.NoError(t, cmd.Start())
+
+			for lines := bufio.NewScanner(stderr); lines.Scan(); {
+				u, err := url.Parse(strings.TrimSpace(lines.Text()))
+				if err != nil || u.Path != "/oauth/authorize" {
+					continue
+				}
+				assert.Equal(t, tc.wantConsole, u.Scheme+"://"+u.Host)
+				resp, err := http.Get(u.Query().Get("redirect_uri") + "?code=fake-code&state=" + url.QueryEscape(u.Query().Get("state")))
+				require.NoError(t, err)
+				resp.Body.Close()
+			}
+
+			require.NoError(t, cmd.Wait())
+			require.Len(t, requests, 1)
+			assert.Equal(t, tc.want+" /v1/oauth/token fake-code", <-requests)
+			var cfg config.Config
+			require.NoError(t, json.Unmarshal(mustRead(t, config.ProfilePath(dir, tc.profile)), &cfg))
+			assert.Equal(t, tc.wantSavedURL, cfg.BaseURL)
+		})
+	}
+}
+
 // TestAuthLoginWritesSpecFiles runs the full authLogin flow against a mock
 // token server: PKCE → callback → exchange → SDK writers. It asserts the
 // three-file directory layout and field shapes the SDK readers expect.
@@ -886,7 +984,7 @@ func driveLoginWithArgsRoot(t *testing.T, rootFlags []cli.Flag, args []string) (
 	os.Stderr = w
 	t.Cleanup(func() { os.Stderr = oldStderr })
 
-	rootFlagSet := append([]cli.Flag{&cli.StringFlag{Name: "profile", Sources: cli.EnvVars("ANTHROPIC_PROFILE")}}, rootFlags...)
+	rootFlagSet := append([]cli.Flag{&cli.StringFlag{Name: "profile"}}, rootFlags...)
 	app := &cli.Command{Name: "ant", Flags: rootFlagSet, Commands: []*cli.Command{loginCmdDef()}}
 	done := make(chan error, 1)
 	go func() { done <- app.Run(context.Background(), append([]string{"ant"}, args...)) }()
@@ -1978,6 +2076,18 @@ func TestAuthStatusWorkspaceFlagWins(t *testing.T) {
 	assert.NotContains(t, out, "Server-side default")
 }
 
+func TestAuthStatusBaseURLWithProfileFlag(t *testing.T) {
+	clearCredentialEnv(t)
+	savedProfileWork(t, os.Getenv("ANTHROPIC_CONFIG_DIR"))
+	t.Setenv("ANTHROPIC_BASE_URL", "http://env.invalid")
+
+	out, err := runStatusKeepingCredentialEnv(t, "--profile", "work")
+
+	require.NoError(t, err)
+	assert.Regexp(t, `\(active\) \* SDK default`, out)
+	assert.NotContains(t, out, "env.invalid")
+}
+
 // TestResolveWorkspaceIDPrecedence pins the lookup chain
 // flag → prev.WorkspaceID → ANTHROPIC_WORKSPACE_ID → "" and that the
 // env var is fill-missing only (does not override the profile).
@@ -2077,7 +2187,7 @@ func runStatusKeepingCredentialEnv(t *testing.T, globalArgs ...string) (string, 
 	root := &cli.Command{
 		Name: "ant",
 		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "profile", Sources: cli.EnvVars("ANTHROPIC_PROFILE")},
+			&cli.StringFlag{Name: "profile"},
 			&cli.BoolFlag{Name: "api-key-stdin"},
 			&cli.BoolFlag{Name: "auth-token-stdin"},
 			&cli.StringFlag{Name: "base-url"},
@@ -2101,6 +2211,8 @@ func runStatusKeepingCredentialEnv(t *testing.T, globalArgs ...string) (string, 
 			&cli.StringFlag{Name: "foundry-base-url", Sources: cli.EnvVars("ANTHROPIC_FOUNDRY_BASE_URL")},
 			&cli.StringFlag{Name: "bedrock-region", Sources: cli.EnvVars("ANTHROPIC_BEDROCK_REGION")},
 			&cli.StringFlag{Name: "bedrock-base-url", Sources: cli.EnvVars("ANTHROPIC_BEDROCK_BASE_URL")},
+			&cli.StringFlag{Name: "format", Value: "auto"},
+			&cli.StringFlag{Name: "transform"},
 		},
 		Commands: []*cli.Command{{
 			Name: "auth", Commands: []*cli.Command{{
@@ -2127,6 +2239,11 @@ func TestAuthStatusProfileNotConfigured(t *testing.T) {
 	assert.Contains(t, out, "Active profile:  default")
 	assert.Contains(t, out, `profile "default" not configured`)
 	assert.Contains(t, out, "ant auth login")
+
+	out, err = runStatus(t, "--profile", "ghost", "--identity-token", "fake", "--federation-rule", "fdrl_x", "--organization-id", "org-x")
+	require.NoError(t, err)
+	assert.Contains(t, out, `profile "ghost" not configured`)
+	assert.NotContains(t, out, "(active) * Federation")
 }
 
 // TestAuthStatusCredentialsMissing covers a profile config that exists on
@@ -2148,6 +2265,82 @@ func TestAuthStatusCredentialsMissing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "Active profile:  default")
 	assert.Contains(t, out, "configured but not logged in — run `ant auth login`")
+}
+
+func TestAuthStatusFormat(t *testing.T) {
+	expires := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	login := func(t *testing.T) string {
+		setupBedrockTest(t)
+		dir := t.TempDir()
+		t.Setenv("ANTHROPIC_CONFIG_DIR", dir)
+		activeProfileWork(t, dir)
+		require.NoError(t, config.WriteCredentials(config.ProfileCredentialsPath(dir, "work"), config.Credentials{
+			AccessToken: "sk-ant-oat01-fake-000", ExpiresAt: &expires, OrganizationUUID: "org-uuid",
+		}))
+		return dir
+	}
+
+	t.Run("profile", func(t *testing.T) {
+		dir := login(t)
+
+		out, err := runStatus(t, "--format", "json")
+
+		require.NoError(t, err)
+		assert.JSONEq(t, fmt.Sprintf(`{
+			"active_profile": "work",
+			"config_dir": %q,
+			"credential": "profile",
+			"organization_id": "org-uuid",
+			"expires_at": "2030-01-01T00:00:00Z"
+		}`, dir), out)
+	})
+
+	t.Run("API key over a logged-in profile", func(t *testing.T) {
+		dir := login(t)
+		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-fake-000")
+
+		out, err := runStatusKeepingCredentialEnv(t, "--format", "json")
+
+		require.NoError(t, err)
+		assert.JSONEq(t, fmt.Sprintf(`{
+			"active_profile": "work",
+			"config_dir": %q,
+			"credential": "api_key",
+			"organization_id": null,
+			"expires_at": null
+		}`, dir), out)
+	})
+
+	t.Run("--profile over an API key", func(t *testing.T) {
+		login(t)
+		t.Setenv("ANTHROPIC_API_KEY", "sk-ant-fake-000")
+
+		out, err := runStatusKeepingCredentialEnv(t, "--profile", "work", "--transform", "credential")
+
+		require.NoError(t, err)
+		assert.Equal(t, "\"profile\"\n", out)
+	})
+
+	for _, tc := range []struct{ args, want string }{
+		{"--profile work", `"profile"`},
+		{"--profile missing", "null"},
+		{"--auth-token-stdin", `"auth_token"`},
+		{"--identity-token fake --federation-rule fdrl_fake --organization-id org-uuid", `"federation"`},
+		{"--google-cloud-project fake", `"google_cloud"`},
+		{"--aws-region us-east-1", `"aws"`},
+		{"--foundry-resource fake", `"foundry"`},
+		{"--bedrock-region us-east-1", `"bedrock"`},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			login(t)
+			withStdinCredential(t, "fake-token\n")
+
+			out, err := runStatus(t, append(strings.Fields(tc.args), "--transform", "credential")...)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want+"\n", out)
+		})
+	}
 }
 
 // TestAuthStatusExpiredToken covers a profile whose stored access_token has

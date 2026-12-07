@@ -324,7 +324,7 @@ func flagOptions(
 	// "-". In this case, we won't attempt to read it as a JSON/YAML blob for options setting.
 	ignoreStdin bool,
 ) ([]option.RequestOption, error) {
-	var options []option.RequestOption
+	options := []option.RequestOption{option.WithMiddleware(rejectWebPage)}
 	if cmd.Bool("debug") {
 		options = append(options, option.WithMiddleware(debugmiddleware.NewRequestLogger().Middleware()))
 	}
@@ -336,6 +336,9 @@ func flagOptions(
 	if bodyMap, ok := requestContents.Body.(map[string]any); ok {
 		applyDataAliases(cmd, bodyMap)
 	}
+
+	stdinIsBody := ignoreStdin
+	ignoreStdin = ignoreStdin || anyFlagReadsStdin(cmd)
 
 	stdinConsumedByPipe := false
 	if bodyType != ApplicationOctetStream && !ignoreStdin && stdinConsumedByCredential == "" && isInputPiped() {
@@ -397,7 +400,7 @@ func flagOptions(
 
 	// Determine stdin availability for FileInput params that use "-".
 	var stdinReader onceStdinReader
-	if ignoreStdin {
+	if stdinIsBody {
 		stdinReader = onceStdinReader{failureReason: "stdin is already being used for the request body"}
 	} else if stdinConsumedByPipe {
 		stdinReader = onceStdinReader{failureReason: "stdin was already consumed by piped YAML/JSON input"}
@@ -677,4 +680,42 @@ func wrapFileInputValue(value any) (any, bool) {
 	default:
 		return value, false
 	}
+}
+
+func anyFlagReadsStdin(cmd *cli.Command) bool {
+	contents := requestflag.ExtractRequestContents(cmd)
+	wrapFileInputValues(cmd, &contents)
+	return readsStdin(reflect.ValueOf([]any{contents.Body, contents.Headers, contents.Queries}))
+}
+
+// readsStdin returns true if embedFilesValue would read stdin for the value.
+func readsStdin(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Interface:
+		return readsStdin(v.Elem())
+
+	case reflect.Map:
+		for iter := v.MapRange(); iter.Next(); {
+			if readsStdin(iter.Value()) {
+				return true
+			}
+		}
+
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			if readsStdin(v.Index(i)) {
+				return true
+			}
+		}
+
+	case reflect.String:
+		path := v.String()
+		if v.Type() == reflect.TypeOf(FilePathValue("")) {
+			return isStdinPath(path)
+		}
+		path, isFile := strings.CutPrefix(path, "@")
+		path = strings.TrimPrefix(strings.TrimPrefix(path, "data://"), "file://")
+		return isFile && isStdinPath(path)
+	}
+	return false
 }

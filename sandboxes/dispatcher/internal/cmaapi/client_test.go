@@ -8,11 +8,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 func newAPI(t *testing.T, handler http.HandlerFunc) *Client {
@@ -208,7 +211,8 @@ func TestA404ThatIsNotTheAPIsOwnLeavesTheSessionAlive(t *testing.T) {
 			if err == nil || got != SessionAlive {
 				t.Fatalf("state %v err %v, want SessionAlive and an error", got, err)
 			}
-			if !strings.Contains(err.Error(), "404 Not Found") {
+			var apiErr *anthropic.Error
+			if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
 				t.Errorf("the error lacks the status: %v", err)
 			}
 		})
@@ -221,9 +225,20 @@ func withUserinfo(address string) string {
 	return strings.Replace(address, "http://", "http://Qz7Kx9Wv:Jq4Z%20p8Xy@", 1)
 }
 
-// The dispatcher logs the error of every call. The SDK's error for a refusal
-// quotes the request's URL as it stands, and Go's error for a request that got
-// no answer masks a password and leaves the user name.
+func requestURL(err error) string {
+	var refusal *anthropic.Error
+	var noAnswer *url.Error
+	switch {
+	case errors.As(err, &refusal):
+		return refusal.Request.URL.String()
+	case errors.As(err, &noAnswer):
+		return noAnswer.URL
+	}
+	return ""
+}
+
+// The dispatcher logs the error of every call, and that error holds the
+// request's URL.
 func TestTheBaseURLsUserAndPasswordAreInNoCallsError(t *testing.T) {
 	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -235,7 +250,7 @@ func TestTheBaseURLsUserAndPasswordAreInNoCallsError(t *testing.T) {
 	closed.Close()
 
 	for _, upstream := range []struct{ name, address, words string }{
-		{"a refusal", refusing.URL, "401 Unauthorized"},
+		{"a refusal", refusing.URL, " 401 "},
 		{"no answer", closed.URL, "connection refused"},
 	} {
 		api := New(withUserinfo(upstream.address), "env_1", "key-1", 5*time.Second)
@@ -247,8 +262,8 @@ func TestTheBaseURLsUserAndPasswordAreInNoCallsError(t *testing.T) {
 				slog.New(slog.NewTextHandler(&logged, nil)).Warn("the call failed", "error", err)
 
 				host := strings.TrimPrefix(upstream.address, "http://")
-				if err == nil || !strings.Contains(logged.String(), upstream.words) || !strings.Contains(logged.String(), "http://"+host+"/v1/") {
-					t.Fatalf("logged %q, want %q and the address http://%s", logged.String(), upstream.words, host)
+				if err == nil || !strings.Contains(logged.String(), upstream.words) || !strings.HasPrefix(requestURL(err), "http://"+host+"/v1/") {
+					t.Fatalf("logged %q of a request to %q, want %q and the address http://%s", logged.String(), requestURL(err), upstream.words, host)
 				}
 				for _, piece := range []string{"qz7kx9wv", "jq4z", "p8xy"} {
 					if strings.Contains(strings.ToLower(logged.String()), piece) {

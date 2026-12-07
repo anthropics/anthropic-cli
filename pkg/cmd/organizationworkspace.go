@@ -45,7 +45,7 @@ var organizationWorkspacesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "user-profile-id",
-			Usage:    "ID of a user profile to attach to the Workspace. Every inference request through the Workspace must then name this user profile; the API rejects a request that names none or a different one. The user profile can't be replaced or removed later; only deleting the user profile clears it.",
+			Usage:    "ID of a user profile to attach to the Workspace. Every inference request through the Workspace must then name this user profile; the API rejects a request that names none or a different one. The user profile can't be replaced or removed later, and it can't be deleted until every Workspace that has it is archived.",
 			BodyPath: "user_profile_id",
 		},
 	},
@@ -124,7 +124,7 @@ var organizationWorkspacesUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "user-profile-id",
-			Usage:    "ID of a user profile to attach to the Workspace. Every inference request through the Workspace must then name this user profile; the API rejects a request that names none or a different one. Once set, it can't be replaced or removed (sending the same ID again changes nothing); only deleting the user profile clears it. It can't be set on a Workspace whose External Key isn't bound to this user profile. The default Workspace can't have a user profile.",
+			Usage:    "ID of a user profile to attach to the Workspace. Every inference request through the Workspace must then name this user profile; the API rejects a request that names none or a different one. Once set, it can't be replaced or removed (sending the same ID again changes nothing), and the user profile can't be deleted until every Workspace that has it is archived. It can't be set on a Workspace whose External Key isn't bound to this user profile. The default Workspace can't have a user profile.",
 			BodyPath: "user_profile_id",
 		},
 	},
@@ -182,6 +182,11 @@ var organizationWorkspacesList = cli.Command{
 			Usage:     "Number of items to return per page.\n\nDefaults to `20`. Ranges from `1` to `1000`.",
 			Default:   20,
 			QueryPath: "limit",
+		},
+		&requestflag.Flag[[]string]{
+			Name:      "user-profile-id",
+			Usage:     "Only the Workspaces with one of these user profiles (`uprof_...`) attached. At most 10 IDs. `before_id` isn't accepted with this filter; page forward with `after_id`.",
+			QueryPath: "user_profile_ids",
 		},
 		&requestflag.Flag[int64]{
 			Name:  "max-items",

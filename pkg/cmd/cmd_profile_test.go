@@ -2,10 +2,15 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
@@ -81,6 +86,46 @@ func TestProfileList(t *testing.T) {
 	out, err := captureStdout(t, func() error { return run(t, profileCmd(), "profile", "list") })
 	require.NoError(t, err)
 	assert.Equal(t, "  default\n* staging\n", out)
+}
+
+func TestProfileListFormat(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ANTHROPIC_CONFIG_DIR", dir)
+	clearEnv(t, "ANTHROPIC_PROFILE")
+	list := func(t *testing.T, args string) string {
+		t.Helper()
+		root := &cli.Command{
+			Name: "ant",
+			Flags: []cli.Flag{
+				&cli.StringFlag{Name: "format", Value: "auto"},
+				&cli.StringFlag{Name: "transform"},
+				&cli.BoolFlag{Name: "raw-output"},
+			},
+			Commands: []*cli.Command{profileCmd()},
+		}
+		out, err := captureStdout(t, func() error { return runRoot(root, args) })
+		require.NoError(t, err)
+		return out
+	}
+
+	assert.Equal(t, "[]\n", list(t, "profile list --format yaml"), "no profiles")
+
+	for _, name := range []string{"default", "staging"} {
+		require.NoError(t, config.SaveProfile(dir, name, &config.Config{AuthenticationInfo: &config.AuthenticationInfo{Type: config.AuthenticationTypeUserOAuth, UserOAuth: &config.UserOAuth{}}}))
+	}
+	require.NoError(t, config.SetActiveProfile(dir, "staging"))
+
+	const jsonl = `{"name":"default","active":false}` + "\n" + `{"name":"staging","active":true}` + "\n"
+	for _, tc := range []struct{ args, want string }{
+		{"--format jsonl profile list", jsonl},
+		{"profile list --format jsonl", jsonl},
+		{"profile list --transform name --raw-output", "default\nstaging\n"},
+		{"profile list --raw-output", "  default\n* staging\n"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			assert.Equal(t, tc.want, list(t, tc.args))
+		})
+	}
 }
 
 // TestProfileListEmpty doubles as the missing-dir case: a fresh tempdir has
@@ -225,4 +270,90 @@ func TestProfileSetOrgClearsWorkspace(t *testing.T) {
 		require.NoError(t, json.Unmarshal(mustRead(t, config.ProfilePath(dir, "p2")), &m))
 		assert.Equal(t, "wrkspc-x", m["workspace_id"], "an unchanged org must not clear the workspace")
 	})
+}
+
+// TestMissingProfile runs the real binary, because getDefaultRequestOptions
+// exits the process.
+func TestMissingProfile(t *testing.T) {
+	const loggedOut = "profile \"out\" isn't logged in. Run `ant auth login --profile out`\n"
+	const missing = "profile \"nosuch\" doesn't exist. Run `ant auth login --profile nosuch` to create it\n"
+	for _, tc := range []struct {
+		name       string
+		env        map[string]string
+		argv       []string
+		wantStderr string
+	}{
+		{name: "--profile", argv: []string{"--profile", "nosuch", "models", "list"}, wantStderr: missing},
+		{name: "--profile after the subcommand", argv: []string{"models", "list", "--profile", "nosuch"}, wantStderr: missing},
+		{name: "ANTHROPIC_PROFILE", env: map[string]string{"ANTHROPIC_PROFILE": "nosuch"}, argv: []string{"models", "list"}, wantStderr: missing},
+		{
+			name: "other credential sources", argv: []string{"--profile", "nosuch", "models", "list"},
+			env:        map[string]string{"ANTHROPIC_FEDERATION_RULE_ID": "fdrl_x", "ANTHROPIC_GOOGLE_CLOUD_PROJECT": "p"},
+			wantStderr: missing,
+		},
+		{
+			name: "control characters", argv: []string{"--profile", "no\x1b[2Ksuch", "models", "list"},
+			wantStderr: "profile \"no\\x1b[2Ksuch\" doesn't exist. Run `ant auth login --profile no\\x1b[2Ksuch` to create it\n",
+		},
+		{
+			name: "ANTHROPIC_PROFILE and an API key", argv: []string{"models", "list"},
+			env: map[string]string{"ANTHROPIC_PROFILE": "nosuch", "ANTHROPIC_API_KEY": "sk-env"},
+		},
+		{
+			name: "logged out, with other credential sources", argv: []string{"--profile", "out", "models", "list"},
+			env:        map[string]string{"ANTHROPIC_API_KEY": "sk-env", "ANTHROPIC_FEDERATION_RULE_ID": "fdrl_x", "ANTHROPIC_FOUNDRY_API_KEY": "k"},
+			wantStderr: loggedOut,
+		},
+		{name: "logged out, from ANTHROPIC_PROFILE", env: map[string]string{"ANTHROPIC_PROFILE": "out"}, argv: []string{"models", "list"}},
+		{name: "empty ANTHROPIC_PROFILE", env: map[string]string{"ANTHROPIC_PROFILE": ""}, argv: []string{"models", "list"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearCredentialEnv(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			require.NoError(t, config.SaveProfile(os.Getenv("ANTHROPIC_CONFIG_DIR"), "out", &config.Config{AuthenticationInfo: &config.AuthenticationInfo{
+				Type: config.AuthenticationTypeUserOAuth, UserOAuth: &config.UserOAuth{ClientID: "c"},
+			}}))
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"data":[],"has_more":false,"first_id":null,"last_id":null}`)
+			}))
+			defer srv.Close()
+			cmd := exec.Command("go", append([]string{"run", "./cmd/ant", "--base-url", srv.URL}, tc.argv...)...)
+			cmd.Dir = "../.."
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+
+			err := cmd.Run()
+
+			if tc.wantStderr == "" {
+				require.NoError(t, err, "%s", stderr.String())
+				assert.EqualValues(t, 1, requests.Load())
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, tc.wantStderr+"exit status 1\n", stderr.String())
+			assert.Zero(t, requests.Load())
+		})
+	}
+}
+
+func TestProfileSetDoesNotSaveBaseURLEnv(t *testing.T) {
+	for _, args := range [][]string{{"--profile", "work"}, nil} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			clearCredentialEnv(t)
+			dir := os.Getenv("ANTHROPIC_CONFIG_DIR")
+			activeProfileWork(t, dir)
+			t.Setenv("ANTHROPIC_BASE_URL", "https://env.invalid")
+
+			require.NoError(t, run(t, profileCmd(), append(args, "profile", "set", "workspace_id", "wrkspc_x")...))
+
+			saved := string(mustRead(t, config.ProfilePath(dir, "work")))
+			assert.Contains(t, saved, "wrkspc_x")
+			assert.NotContains(t, saved, "base_url")
+		})
+	}
 }

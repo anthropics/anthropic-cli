@@ -534,6 +534,37 @@ func TestPartialFailureStillRecordsWhatSucceeded(t *testing.T) {
 		"the retry must only create what is missing")
 }
 
+// interruptedClient cancels the run while its first create is in flight, and
+// fails that create if the cancellation reaches it.
+type interruptedClient struct {
+	*fakeClient
+	interrupt context.CancelFunc
+}
+
+func (c *interruptedClient) Create(ctx context.Context, kind core.Kind, req core.Request) (map[string]any, error) {
+	obj, err := c.fakeClient.Create(ctx, kind, req)
+	c.interrupt()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return obj, err
+}
+
+func TestAnInterruptedCreateIsRecordedAndNotSentAgain(t *testing.T) {
+	h := newHarness(t, map[string]string{
+		"environments/a.yml": "name: a\n",
+		"environments/b.yml": "name: b\n",
+	})
+	ctx, interrupt := context.WithCancel(context.Background())
+	applier := &core.Applier{Client: &interruptedClient{h.client, interrupt}, Lock: h.lock}
+	_, err := applier.Apply(ctx, h.plan())
+	require.Error(t, err)
+	h.reloadLock()
+
+	h.apply()
+	assert.Equal(t, []string{"create environment", "create environment"}, h.client.calls)
+}
+
 func TestClearedFieldIsExplicitlyNulled(t *testing.T) {
 	files := basicTree()
 	files["environments/cloud.yml"] = "description: sandbox\n"

@@ -10,7 +10,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
 
-var orgAdminHintOnce sync.Once
+var orgAdminHintOnce, loginHintOnce sync.Once
 
 // orgAdminScopeHint points a logged-in user at `ant auth login --admin` when
 // the API refuses an organization request. The API does not say which scope
@@ -43,4 +43,19 @@ func profileGrantedScope(creds storedCredentials, credsErr error, requested stri
 		return creds.Scope
 	}
 	return requested
+}
+
+// loginHint tells the user to run login when the API answers 401 to a request
+// that carried no credential. ANTHROPIC_CUSTOM_HEADERS can hold one.
+func loginHint(w io.Writer, login string) option.Middleware {
+	return func(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+		resp, err := next(req)
+		if err == nil && resp.StatusCode == http.StatusUnauthorized &&
+			req.Header.Get("Authorization") == "" && req.Header.Get("X-Api-Key") == "" {
+			loginHintOnce.Do(func() {
+				fmt.Fprintf(w, "You aren't logged in. Run: %s\n", login)
+			})
+		}
+		return resp, err
+	}
 }

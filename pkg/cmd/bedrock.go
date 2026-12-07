@@ -91,9 +91,8 @@ func requireBedrock(cmd *cli.Command, sources []string) error {
 		return nil
 	}
 	// --base-url on the command line is allowed where the request goes there: the
-	// other cloud tiers ignore it. ANTHROPIC_BASE_URL sets the same flag, so a
-	// value equal to the variable's doesn't count.
-	if flag := cmd.String("base-url"); flag != os.Getenv("ANTHROPIC_BASE_URL") && flag == currentBaseURL(cmd) {
+	// other cloud tiers ignore it.
+	if flag := cmd.String("base-url"); flag != "" && flag == currentBaseURL(cmd) {
 		return nil
 	}
 	inUse := "no credentials are configured"

@@ -1,24 +1,51 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	docs "github.com/urfave/cli-docs/v3"
 	"github.com/urfave/cli/v3"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
 	"github.com/anthropics/anthropic-cli/v2/internal/jsonview"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
+
+func TestHelpAndManpageListVariablesAddedAfterInit(t *testing.T) {
+	environmentVariables["ADDED_AFTER_INIT"] = "Added by hand-written code"
+	var help bytes.Buffer
+	Command.Writer = &help
+	t.Cleanup(func() {
+		delete(environmentVariables, "ADDED_AFTER_INIT")
+		Command.Writer = os.Stdout
+	})
+
+	helpErr := Command.Run(t.Context(), []string{Command.Name, "--help"})
+	manpage, manpageErr := docs.ToManWithSection(Command, 1)
+
+	require.NoError(t, helpErr)
+	require.NoError(t, manpageErr)
+	assert.Contains(t, help.String(), "Added by hand-written code")
+	assert.Contains(t, manpage, "Added by hand-written code")
+}
 
 func TestStreamOutput(t *testing.T) {
 	t.Setenv("PAGER", "cat")
@@ -28,6 +55,34 @@ func TestStreamOutput(t *testing.T) {
 	})
 	if err != nil {
 		t.Errorf("streamOutput failed: %v", err)
+	}
+}
+
+func TestStreamOutputWritesToTheTerminalWhenThePagerCannotStart(t *testing.T) {
+	notAProgram := filepath.Join(t.TempDir(), "pager")
+	require.NoError(t, os.WriteFile(notAProgram, []byte("not a program"), 0o755))
+	tests := []struct {
+		name  string
+		pager string
+	}{
+		{"NotInstalled", ""},
+		{"NotAProgram", notAProgram},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			stdoutIsTerminal(t)
+			t.Setenv("PATH", t.TempDir())
+			t.Setenv("PAGER", test.pager)
+			var output *os.File
+
+			err := streamOutput("stream test", os.Stdout, func(w *os.File) error {
+				output = w
+				return nil
+			})
+
+			require.NoError(t, err)
+			assert.Same(t, os.Stdout, output)
+		})
 	}
 }
 
@@ -193,6 +248,40 @@ func TestValidateBaseURL(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "--base-url")
 	})
+}
+
+func TestWebPageInsteadOfJSON(t *testing.T) {
+	for _, tt := range []struct {
+		name, accept, contentType, wantErr string
+	}{
+		{"web page", "application/json", "text/html; charset=utf-8", "The server answered with text/html; charset=utf-8, not JSON. Check your proxy or base URL."},
+		{"JSON", "application/json", "application/json", ""},
+		{"download of a web page", "application/binary", "text/html", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				w.Header().Set("Content-Type", tt.contentType)
+				io.WriteString(w, "{}")
+			}))
+			defer server.Close()
+			options, err := flagOptions(&cli.Command{}, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatComma, EmptyBody, true)
+			require.NoError(t, err)
+
+			var client anthropic.Client
+			var res []byte
+			err = client.Get(t.Context(), "", nil, &res, append(options, option.WithBaseURL(server.URL), option.WithHeader("Accept", tt.accept))...)
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				assert.Equal(t, "{}", string(res))
+			} else {
+				assert.EqualError(t, err, tt.wantErr)
+			}
+			assert.Equal(t, 1, requests)
+		})
+	}
 }
 
 func TestFormatJSON(t *testing.T) {
@@ -698,6 +787,43 @@ func TestPagedItemsFollowTheColorDecision(t *testing.T) {
 	}
 }
 
+func TestTerminalShowsEventsAsTheyArrive(t *testing.T) {
+	for _, format := range []string{"json", "explore"} {
+		t.Run(format, func(t *testing.T) {
+			t.Setenv("NO_COLOR", "1")
+			t.Setenv("PAGER", "cat")
+			// This terminal has no rows, so no output fits on its screen.
+			stdoutIsTerminal(t)
+			shown := make(chan string)
+			go func(screen *os.File) {
+				for lines := bufio.NewScanner(screen); lines.Scan(); {
+					shown <- lines.Text()
+				}
+			}(os.Stdout)
+			awaited := 0
+			events := &watchedIterator[int]{
+				sliceIterator: sliceIterator[int]{items: []int{1, 2, 3}},
+				beforeNext: func() {
+					if awaited > 0 {
+						select {
+						case line := <-shown:
+							require.Equal(t, strconv.Itoa(awaited), line)
+						case <-time.After(5 * time.Second):
+							require.FailNow(t, "an event was not shown before the next one was awaited")
+						}
+					}
+					awaited++
+				},
+			}
+
+			err := ShowJSONIterator(events, -1, ShowJSONOpts{Format: format, stream: true})
+
+			require.NoError(t, err)
+			assert.Equal(t, 4, awaited)
+		})
+	}
+}
+
 func TestShowJSONWhenPiped(t *testing.T) {
 	t.Parallel()
 
@@ -756,6 +882,34 @@ func TestShowJSONWhenPiped(t *testing.T) {
 	})
 }
 
+func TestShowJSONTransform(t *testing.T) {
+	t.Parallel()
+
+	res := gjson.Parse(`{"id":"abc","parent":null}`)
+
+	t.Run("NullField", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Equal(t, "null\n", showToFile(t, res, ShowJSONOpts{Format: "json", Transform: "parent"}))
+	})
+
+	t.Run("MissingField", func(t *testing.T) {
+		t.Parallel()
+
+		r, w, err := os.Pipe()
+		require.NoError(t, err)
+		defer r.Close()
+
+		err = ShowJSON(res, ShowJSONOpts{Format: "json", Stdout: w, Transform: "idd"})
+		w.Close()
+		require.EqualError(t, err, "--transform: no field idd in the reply:\n"+res.Raw)
+
+		written, err := io.ReadAll(r)
+		require.NoError(t, err)
+		assert.Empty(t, written)
+	})
+}
+
 func TestShowJSONIterator(t *testing.T) {
 	t.Parallel()
 
@@ -781,6 +935,14 @@ func TestShowJSONIterator(t *testing.T) {
 		assert.Equal(t, `"abc"`+"\n"+`"def"`+"\n", captured)
 	})
 
+	t.Run("ItemsWithoutTheTransformedField", func(t *testing.T) {
+		t.Parallel()
+
+		iter := &sliceIterator[map[string]any]{items: []map[string]any{{"a": 1}, {"id": "abc"}, {"a": 2}}}
+		captured := captureShowJSONIterator(t, iter, "raw", "id", -1)
+		assert.Equal(t, `{"a":1}`+"\n"+`"abc"`+"\n"+`{"a":2}`+"\n", captured)
+	})
+
 	t.Run("LimitItems", func(t *testing.T) {
 		t.Parallel()
 
@@ -791,6 +953,45 @@ func TestShowJSONIterator(t *testing.T) {
 		}}
 		captured := captureShowJSONIterator(t, iter, "raw", "", 2)
 		assert.Equal(t, `{"id":"abc"}`+"\n"+`{"id":"def"}`+"\n", captured)
+	})
+
+	yamlLists := []struct {
+		name      string
+		items     []string
+		transform string
+		want      string
+	}{
+		{"YAMLNoItems", nil, "", "[]\n"},
+		{"YAMLOneItem", []string{`{"id":"abc","tags":["w","x"]}`}, "", "- id: abc\n  tags:\n    - w\n    - x\n"},
+		{"YAMLMultipleItems", []string{`{"id":"abc"}`, `{"text":"a\nb"}`}, "", "- id: abc\n- text: |-\n    a\n    b\n"},
+		{"YAMLTransformToStrings", []string{`{"id":"abc"}`, `{"id":"a\nb"}`}, "id", "- abc\n- |-\n  a\n  b\n"},
+		{"YAMLTransformToLists", []string{`{"tags":["w","x"]}`, `{"tags":[]}`}, "tags", "- - w\n  - x\n- []\n"},
+	}
+	for _, test := range yamlLists {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			iter := &sliceIterator[json.RawMessage]{}
+			for _, item := range test.items {
+				iter.items = append(iter.items, json.RawMessage(item))
+			}
+			assert.Equal(t, test.want, captureShowJSONIterator(t, iter, "yaml", test.transform, -1))
+		})
+	}
+
+	t.Run("YAMLFailedList", func(t *testing.T) {
+		t.Parallel()
+
+		stdout, err := os.CreateTemp(t.TempDir(), "out")
+		require.NoError(t, err)
+		defer stdout.Close()
+
+		err = ShowJSONIterator(&failedIterator{}, -1, ShowJSONOpts{Format: "yaml", Stdout: stdout})
+
+		require.ErrorIs(t, err, errFailedIterator)
+		written, err := os.ReadFile(stdout.Name())
+		require.NoError(t, err)
+		assert.Empty(t, string(written))
 	})
 
 	writtenBeforeEachNext := []struct {
@@ -923,6 +1124,26 @@ func TestExploreFallback(t *testing.T) {
 	})
 }
 
+func TestExploreFallbackWhenStdoutIsRedirected(t *testing.T) {
+	stdout, err := os.CreateTemp(t.TempDir(), "out")
+	require.NoError(t, err)
+	defer stdout.Close()
+	realStdout := os.Stdout
+	os.Stdout = stdout
+	t.Cleanup(func() { os.Stdout = realStdout })
+
+	var warning bytes.Buffer
+	err = ShowJSON(gjson.Parse(`{"id":"abc"}`), ShowJSONOpts{
+		ExplicitFormat: true,
+		Format:         "explore",
+		Stderr:         &warning,
+		Stdout:         openTerminal(t),
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, warningExploreNotSupported, warning.String())
+}
+
 // sliceIterator is a simple iterator over a slice for testing.
 type sliceIterator[T any] struct {
 	index int
@@ -943,6 +1164,17 @@ func (it *sliceIterator[T]) Err() error {
 }
 
 var _ jsonview.Iterator[any] = (*sliceIterator[any])(nil)
+
+var errFailedIterator = errors.New("request failed")
+
+// failedIterator stands in for a list whose first request fails.
+type failedIterator struct {
+	sliceIterator[int]
+}
+
+func (it *failedIterator) Err() error {
+	return errFailedIterator
+}
 
 // watchedIterator calls beforeNext whenever its next item is asked for, which is where a live stream would block.
 type watchedIterator[T any] struct {

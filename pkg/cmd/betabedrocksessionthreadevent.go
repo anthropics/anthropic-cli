@@ -210,5 +210,6 @@ func handleBetaBedrockSessionsThreadsEventsStream(ctx context.Context, cmd *cli.
 		RawOutput:      cmd.Root().Bool("raw-output"),
 		Title:          "beta:bedrock:sessions:threads:events stream",
 		Transform:      transform,
+		stream:         true,
 	})
 }

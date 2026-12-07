@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/acctest"
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/claude"
@@ -40,6 +42,71 @@ func TestCanPromptRefusesWithoutAHuman(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "--yes")
 			assert.Contains(t, err.Error(), "--dry-run")
+		})
+	}
+}
+
+// A prompt reads from the terminal, which only a process of its own can have,
+// so this test re-runs itself under script(1).
+func TestCtrlCEndsApplyAtAPrompt(t *testing.T) {
+	const inChild = "ANT_TEST_APPLY_PROMPT"
+	if path, ok := os.LookupEnv(inChild); ok {
+		args := []string{"ant", "apply"}
+		if path != "" {
+			args = append(args, path)
+		}
+		fmt.Println(Command.Run(context.Background(), args))
+		return
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("script(1) takes other arguments here")
+	}
+	if _, err := exec.LookPath("script"); err != nil {
+		t.Skip("script(1) is not installed")
+	}
+
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	for _, tc := range []struct{ name, path, question string }{
+		{"apply these changes", "environments", "Apply these changes?"},
+		{"add untracked files", "", "Add it to this apply?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			acctest.WriteTree(t, dir, map[string]string{"environments/lobby.yml": "name: lobby\n"})
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			child := exec.CommandContext(ctx, "script", "--quiet", "--return", "--command", executable+" -test.run=TestCtrlCEndsApplyAtAPrompt", os.DevNull)
+			child.Dir = dir
+			child.Env = append(os.Environ(), inChild+"="+tc.path, "HOME="+dir, "XDG_CACHE_HOME="+dir, "ANTHROPIC_PROFILE=", "ANTHROPIC_API_KEY=fake", "ANTHROPIC_BASE_URL="+server.URL, "NO_COLOR=1")
+			keyboard, err := child.StdinPipe()
+			require.NoError(t, err)
+			screen, err := child.StdoutPipe()
+			require.NoError(t, err)
+			require.NoError(t, child.Start())
+
+			var shown strings.Builder
+			buf := make([]byte, 1024)
+			pressed := false
+			for {
+				n, err := screen.Read(buf)
+				shown.Write(buf[:n])
+				if !pressed && strings.Contains(shown.String(), tc.question) {
+					_, err := keyboard.Write([]byte{0x03})
+					require.NoError(t, err)
+					pressed = true
+				}
+				if err != nil {
+					break
+				}
+			}
+
+			var exit *exec.ExitError
+			require.ErrorAs(t, child.Wait(), &exit, shown.String())
+			assert.Equal(t, 130, exit.ExitCode(), shown.String())
+			assert.Contains(t, shown.String(), "Aborted.")
 		})
 	}
 }
@@ -156,6 +223,54 @@ func TestHandleApplyEscapesItsError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `a\x1b[2J.json`)
 	assert.NotContains(t, err.Error(), "\x1b")
+}
+
+// The second apply starts while the first one's create is in flight.
+func TestApplyRefusesToOverlapAnother(t *testing.T) {
+	setupBedrockTest(t)
+	setUserCacheDir(t)
+	t.Setenv("ANTHROPIC_API_KEY", "fake-first-party-key")
+	dir := t.TempDir()
+	tree := filepath.Join(dir, "tree")
+	acctest.WriteTree(t, tree, map[string]string{"memory_stores/m.yml": "description: notes\n"})
+	run := func(args string) error {
+		root := bedrockTestRoot(nil)
+		root.Commands = append(root.Commands, &cli.Command{
+			Name:   "apply",
+			Flags:  []cli.Flag{&cli.BoolFlag{Name: "yes"}, &cli.BoolFlag{Name: "dry-run"}, &cli.StringFlag{Name: "lock-file"}},
+			Action: handleApply,
+		})
+		return runRoot(root, "apply "+args+" "+tree)
+	}
+	lockFile := "--lock-file " + filepath.Join(dir, claude.Registry().LockfileName())
+
+	var overlapping, dryRun, otherLockfile error
+	creating := false
+	orig := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = orig })
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost && !creating {
+			creating = true
+			overlapping = run("--yes " + lockFile)
+			dryRun = run("--dry-run " + lockFile)
+			otherLockfile = run("--yes --lock-file " + filepath.Join(dir, "other.json"))
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(fakeMemoryStore)),
+			Request:    req,
+		}, nil
+	})
+
+	_, err := captureStdout(t, func() error { return run("--yes " + lockFile) })
+
+	require.NoError(t, err)
+	assert.ErrorContains(t, overlapping, "another `ant apply` is using")
+	assert.NoError(t, dryRun)
+	assert.NoError(t, otherLockfile)
+	_, err = captureStdout(t, func() error { return run("--yes " + lockFile) })
+	assert.NoError(t, err, "the lock outlived the apply that held it")
 }
 
 const (

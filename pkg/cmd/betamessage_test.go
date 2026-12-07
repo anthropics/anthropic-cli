@@ -39,7 +39,7 @@ func TestBetaMessagesCreate(t *testing.T) {
 			"--thinking", "{type: adaptive, block_binding: {prefix_mismatch_behavior: error}, display: summarized}",
 			"--thread", "{type: create}",
 			"--tool-choice", "{type: auto, disable_parallel_tool_use: true}",
-			"--tool", "{input_schema: {type: object, properties: {location: bar, unit: bar}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
+			"--tool", "{input_schema: {type: object, properties: {location: {description: 'The city and state, e.g. San Francisco, CA', type: string}, unit: {description: 'Unit for the output - one of (celsius, fahrenheit)', type: string}}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
 			"--beta", "computer-use-2024-10-22",
 			"--user-profile-id", "anthropic-user-profile-id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
@@ -90,7 +90,7 @@ func TestBetaMessagesCreate(t *testing.T) {
 			"--thinking", "{type: adaptive, block_binding: {prefix_mismatch_behavior: error}, display: summarized}",
 			"--thread", "{type: create}",
 			"--tool-choice", "{type: auto, disable_parallel_tool_use: true}",
-			"--tool", "{input_schema: {type: object, properties: {location: bar, unit: bar}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
+			"--tool", "{input_schema: {type: object, properties: {location: {description: 'The city and state, e.g. San Francisco, CA', type: string}, unit: {description: 'Unit for the output - one of (celsius, fahrenheit)', type: string}}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
 			"--beta", "computer-use-2024-10-22",
 			"--user-profile-id", "anthropic-user-profile-id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
@@ -209,8 +209,12 @@ func TestBetaMessagesCreate(t *testing.T) {
 			"  - input_schema:\n" +
 			"      type: object\n" +
 			"      properties:\n" +
-			"        location: bar\n" +
-			"        unit: bar\n" +
+			"        location:\n" +
+			"          description: The city and state, e.g. San Francisco, CA\n" +
+			"          type: string\n" +
+			"        unit:\n" +
+			"          description: Unit for the output - one of (celsius, fahrenheit)\n" +
+			"          type: string\n" +
 			"      required:\n" +
 			"        - location\n" +
 			"    name: name\n" +
@@ -258,7 +262,7 @@ func TestBetaMessagesCountTokens(t *testing.T) {
 			"--system", "[{text: Today's date is 2024-06-01., type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
 			"--thinking", "{type: adaptive, block_binding: {prefix_mismatch_behavior: error}, display: summarized}",
 			"--tool-choice", "{type: auto, disable_parallel_tool_use: true}",
-			"--tool", "{input_schema: {type: object, properties: {location: bar, unit: bar}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
+			"--tool", "{input_schema: {type: object, properties: {location: {description: 'The city and state, e.g. San Francisco, CA', type: string}, unit: {description: 'Unit for the output - one of (celsius, fahrenheit)', type: string}}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
 			"--beta", "computer-use-2024-10-22",
 			"--user-profile-id", "anthropic-user-profile-id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
@@ -297,7 +301,7 @@ func TestBetaMessagesCountTokens(t *testing.T) {
 			"--system", "[{text: Today's date is 2024-06-01., type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
 			"--thinking", "{type: adaptive, block_binding: {prefix_mismatch_behavior: error}, display: summarized}",
 			"--tool-choice", "{type: auto, disable_parallel_tool_use: true}",
-			"--tool", "{input_schema: {type: object, properties: {location: bar, unit: bar}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
+			"--tool", "{input_schema: {type: object, properties: {location: {description: 'The city and state, e.g. San Francisco, CA', type: string}, unit: {description: 'Unit for the output - one of (celsius, fahrenheit)', type: string}}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
 			"--beta", "computer-use-2024-10-22",
 			"--user-profile-id", "anthropic-user-profile-id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
@@ -396,8 +400,12 @@ func TestBetaMessagesCountTokens(t *testing.T) {
 			"  - input_schema:\n" +
 			"      type: object\n" +
 			"      properties:\n" +
-			"        location: bar\n" +
-			"        unit: bar\n" +
+			"        location:\n" +
+			"          description: The city and state, e.g. San Francisco, CA\n" +
+			"          type: string\n" +
+			"        unit:\n" +
+			"          description: Unit for the output - one of (celsius, fahrenheit)\n" +
+			"          type: string\n" +
 			"      required:\n" +
 			"        - location\n" +
 			"    name: name\n" +

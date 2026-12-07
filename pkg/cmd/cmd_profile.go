@@ -51,13 +51,39 @@ func profileActivate(ctx context.Context, c *cli.Command) error {
 	}
 	name := c.Args().First()
 	dir := config.DefaultDir()
-	if _, err := os.Stat(config.ProfilePath(dir, name)); err != nil {
-		return fmt.Errorf("profile %q doesn't exist. Run `ant auth login --profile %s` to create it", name, name)
+	if err := requireProfile(dir, name); err != nil {
+		return err
 	}
 	if err := config.SetActiveProfile(dir, name); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "✓ Active profile set to %q.\n", name)
+	return nil
+}
+
+func requireProfile(dir, name string) error {
+	if _, err := os.Stat(config.ProfilePath(dir, name)); err != nil {
+		return fmt.Errorf("profile %q doesn't exist. Run `ant auth login --profile %s` to create it", name, name)
+	}
+	return nil
+}
+
+// requireNamedProfile fails if --profile or ANTHROPIC_PROFILE names a profile
+// that doesn't exist, or --profile names one that can't sign in.
+func requireNamedProfile(c *cli.Command) error {
+	profile, dir := activeProfile(c)
+	if profile == "" || !profileIsExplicit(c) {
+		return nil
+	}
+	if err := requireProfile(dir, profile); err != nil || c.Root().String("profile") == "" {
+		return err
+	}
+	if _, err := config.LoadProfile(dir, profile); err != nil {
+		return err
+	}
+	if cfg, _ := loadProfileIfUsable(c); cfg == nil {
+		return fmt.Errorf("profile %q isn't logged in. Run `ant auth login --profile %s`", profile, profile)
+	}
 	return nil
 }
 
@@ -67,6 +93,9 @@ func profileList(ctx context.Context, c *cli.Command) error {
 	names, err := config.ListProfiles(dir)
 	if err != nil {
 		return err
+	}
+	if opts, ok := requestedJSON(c, "profile list"); ok {
+		return ShowJSONIterator(&profileIterator{names: names, active: active}, -1, opts)
 	}
 	if len(names) == 0 {
 		fmt.Fprintln(os.Stderr, "(no profiles — run `ant auth login`)")
@@ -81,6 +110,30 @@ func profileList(ctx context.Context, c *cli.Command) error {
 	}
 	return nil
 }
+
+type profileListItem struct {
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
+}
+
+type profileIterator struct {
+	names   []string
+	active  string
+	current profileListItem
+}
+
+func (it *profileIterator) Next() bool {
+	if len(it.names) == 0 {
+		return false
+	}
+	it.current = profileListItem{Name: it.names[0], Active: it.names[0] == it.active}
+	it.names = it.names[1:]
+	return true
+}
+
+func (it *profileIterator) Current() profileListItem { return it.current }
+
+func (it *profileIterator) Err() error { return nil }
 
 // configKeys derives the set of valid config field names from the struct's
 // JSON tags, so `profile get` can distinguish a typo from a known-but-unset
@@ -155,6 +208,9 @@ func profileGet(ctx context.Context, c *cli.Command) error {
 }
 
 func profileSet(ctx context.Context, c *cli.Command) error {
+	// LoadProfile fills a missing base_url from the variable, and this command
+	// saves what it loads.
+	os.Unsetenv("ANTHROPIC_BASE_URL")
 	if c.Args().Len() != 2 {
 		return fmt.Errorf("usage: ant profile set <key> <value>")
 	}

@@ -60,6 +60,15 @@ func directCredential(target string) (string, bool) {
 	return os.LookupEnv(directCredentialEnv[target])
 }
 
+// anthropicCredential is directCredential for api-key and auth-token, whose env
+// vars are not used when --profile is passed.
+func anthropicCredential(root *cli.Command, target string) (string, bool) {
+	if root.String("profile") != "" && !credentialFromStdin(root, target) {
+		return "", false
+	}
+	return directCredential(target)
+}
+
 func readStdinCredential(cmd *cli.Command, in io.Reader, isTTY bool) (target, secret string, err error) {
 	var chosen []struct{ stdinFlag, target string }
 	for _, f := range stdinCredentialFlags {

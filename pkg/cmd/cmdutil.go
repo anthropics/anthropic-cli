@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -17,8 +18,10 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/jsonview"
+	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/charmbracelet/lipgloss"
@@ -32,6 +35,21 @@ import (
 )
 
 var OutputFormats = []string{"auto", "explore", "json", "jsonl", "pretty", "raw", "yaml"}
+
+const environmentVariablesHelp = `
+ENVIRONMENT VARIABLES:{{range $name, $usage := .Metadata.EnvironmentVariables}}
+   {{$name}}{{"\t"}}{{$usage}}{{end}}
+
+   A variable that sets a flag is shown beside that flag.
+`
+
+const environmentVariablesManpage = `
+# ENVIRONMENT
+{{range $name, $usage := .Command.Metadata.EnvironmentVariables}}
+**{{$name}}**: {{$usage}}
+{{end}}
+A variable that sets a flag is shown beside that flag in --help.
+`
 
 // ValidateBaseURL checks that a base URL is correctly prefixed with a protocol scheme and produces a better
 // error message than the person would see otherwise if it doesn't.
@@ -50,6 +68,14 @@ var (
 )
 
 func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
+	if profileFlagInUse(cmd.Root()) {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
+	if err := checkBaseURLEnv(cmd.String("base-url")); err != nil {
+		// TODO: same os.Exit wart as the OAuth resolution failure below.
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	opts := []option.RequestOption{
 		// The CLI walks the 5-tier credential chain itself (below), so opt
 		// out of the SDK's environment-based autoloader (anthropic-go#758).
@@ -99,8 +125,10 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	// federation env vars and the Google Cloud, AWS, Foundry and Bedrock
 	// settings (you asked for it), but those beat a profile that just happened
 	// to be lying around in active_config.
-	apiKey, apiKeySet := directCredential("api-key")
-	authToken, authTokenSet := directCredential("auth-token")
+	// With --profile itself, unlike ANTHROPIC_PROFILE, ANTHROPIC_API_KEY and
+	// ANTHROPIC_AUTH_TOKEN are not used at all.
+	apiKey, apiKeySet := anthropicCredential(root, "api-key")
+	authToken, authTokenSet := anthropicCredential(root, "auth-token")
 	cfg, profileExplicit := loadProfileIfUsable(root)
 	fed := federationFromRoot(root)
 	fedAnySet := fed.AnySet()
@@ -110,7 +138,7 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	fd := foundryFromRoot(root)
 	br := bedrockFromRoot(root)
 	extra := extraClientFlagsFromCmd(cmd)
-	customHeaders := customHeadersFromEnv()
+	customHeaders := customHeadersFromEnv(root)
 	apiKeySrc, authTokenSrc, envVar := "", "", ""
 	if apiKeySet {
 		apiKeySrc = credentialSourceLabel(root, "api-key")
@@ -119,6 +147,11 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 	if authTokenSet {
 		authTokenSrc = credentialSourceLabel(root, "auth-token")
 		envVar = credentialEnvVar(root, "auth-token")
+	}
+	if err := requireNamedProfile(root); err != nil && !apiKeySet && !authTokenSet {
+		// TODO: same os.Exit wart as the OAuth resolution failure below.
+		fmt.Fprintln(termsafe.Stderr, err)
+		os.Exit(1)
 	}
 	profile, _ := activeProfile(root)
 	sources := authSources(apiKeySrc, authTokenSrc, cfg != nil && profileExplicit, fedAnySet, gcAnySet, aw.AnySet(), fd.AnySet(), br.AnySet(), cfg != nil && !profileExplicit)
@@ -215,6 +248,12 @@ func getDefaultRequestOptions(cmd *cli.Command) []option.RequestOption {
 		customHeaders = nil
 	case cfg != nil:
 		useProfile()
+	default:
+		login := "ant auth login"
+		if profileExplicit && profile != "" {
+			login += " --profile " + profile
+		}
+		opts = append(opts, option.WithMiddleware(loginHint(os.Stderr, login)))
 	}
 	opts = append(opts, customHeaders...)
 
@@ -284,10 +323,7 @@ func warnIfMultipleAuthSources(on []string, hasProfile bool, envVar, profile str
 }
 
 // profileIsExplicit reports whether the profile is named by --profile or
-// ANTHROPIC_PROFILE rather than resolved from
-// active_config / "default". --profile is a global flag (extras.go)
-// with Sources: ANTHROPIC_PROFILE, so IsSet covers both; the LookupEnv branch
-// is a defensive fallback for callers passing a Command not yet Run() (or nil).
+// ANTHROPIC_PROFILE rather than resolved from active_config / "default".
 func profileIsExplicit(cmd *cli.Command) bool {
 	if cmd != nil && cmd.Root().IsSet("profile") {
 		return true
@@ -410,6 +446,21 @@ var debugMiddlewareOption = option.WithMiddleware(
 	},
 )
 
+// rejectWebPage fails a request for JSON that got a web page and a success status, as from a proxy.
+func rejectWebPage(r *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	res, err := next(r)
+	if err != nil || res.StatusCode >= 400 || r.Header.Get("Accept") != "application/json" {
+		return res, err
+	}
+	contentType := res.Header.Get("Content-Type")
+	if mediaType, _, _ := mime.ParseMediaType(contentType); mediaType == "text/html" {
+		res.Body.Close()
+		// The SDK retries an error that comes without a response.
+		return res, fmt.Errorf("The server answered with %s, not JSON. Check your proxy or base URL.", contentType)
+	}
+	return res, nil
+}
+
 // isInputPiped tries to check for input being piped into the CLI which tells us that we should try to read
 // from stdin. This can be a bit tricky in some cases like when an stdin is connected to a pipe but nothing is
 // being piped in (this may happen in some environments like Cursor's integration terminal or CI), which is
@@ -479,10 +530,6 @@ func streamToPagerWithPipe(label string, generateOutput func(w *os.File) error) 
 		pagerProgram = "less"
 	}
 
-	if _, err := exec.LookPath(pagerProgram); err != nil {
-		return err
-	}
-
 	cmd := exec.Command(pagerProgram)
 	cmd.Stdin = r
 	cmd.Stdout = os.Stdout
@@ -493,22 +540,55 @@ func streamToPagerWithPipe(label string, generateOutput func(w *os.File) error) 
 	)
 
 	if err := cmd.Start(); err != nil {
-		return err
+		return streamToStdout(os.Stdout, generateOutput)
 	}
 
 	if err := r.Close(); err != nil {
 		return err
 	}
 
-	outputErr := generateOutput(w)
+	return feedPager(w, generateOutput, cmd.Wait)
+}
 
-	w.Close()
-	waitErr := cmd.Wait()
+// feedPager returns once the pager has exited, so that it never shares the terminal with the user's shell.
+func feedPager(input *os.File, generateOutput func(w *os.File) error, wait func() error) error {
+	// Ctrl-C reaches the pager too, and some pagers, such as less, stay open.
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
 
-	if outputErr != nil && !strings.Contains(outputErr.Error(), "broken pipe") {
-		return outputErr
+	outputErr := make(chan error, 1)
+	go func() {
+		outputErr <- generateOutput(input)
+		input.Close()
+	}()
+
+	waitErr := wait()
+	signal.Stop(interrupts)
+
+	select {
+	case <-interrupts:
+		return dieOfInterrupt()
+	default:
+	}
+
+	select {
+	case err := <-outputErr:
+		// A failed write to the pager only means that the user quit it early.
+		var pathErr *os.PathError
+		if err != nil && !(errors.As(err, &pathErr) && pathErr.Path == input.Name()) {
+			return err
+		}
+	default:
 	}
 	return waitErr
+}
+
+// dieOfInterrupt raises the signal again, because a shell loop around the command goes on after a mere exit code.
+func dieOfInterrupt() error {
+	if self, err := os.FindProcess(os.Getpid()); err == nil && self.Signal(os.Interrupt) == nil {
+		time.Sleep(time.Second) // The signal arrives asynchronously.
+	}
+	return cli.Exit("", 130)
 }
 
 func streamToStdout(stdout *os.File, generateOutput func(w *os.File) error) error {
@@ -684,7 +764,11 @@ func formatJSON(res gjson.Result, opts ShowJSONOpts) ([]byte, error) {
 	case "raw":
 		return []byte(res.Raw + "\n"), nil
 	case "yaml":
-		input := strings.NewReader(res.Raw)
+		raw := res.Raw
+		if opts.isListItem {
+			raw = "[" + raw + "]"
+		}
+		input := strings.NewReader(raw)
 		var yaml strings.Builder
 		if err := json2yaml.Convert(&yaml, input); err != nil {
 			return nil, err
@@ -708,7 +792,9 @@ type ShowJSONOpts struct {
 	Title          string    // display title
 	Transform      string    // GJSON path to extract before displaying
 
+	isListItem    bool     // whether the result is one of the items of a list or a stream
 	pagerTerminal *os.File // where the pager that Stdout feeds shows the output; nil without a pager
+	stream        bool     // whether the items are events, which a terminal shows as they arrive
 }
 
 func (o ShowJSONOpts) useColors() bool {
@@ -731,13 +817,18 @@ func (o *ShowJSONOpts) setDefaults() {
 func ShowJSON(res gjson.Result, opts ShowJSONOpts) error {
 	opts.setDefaults()
 
+	if opts.Transform != "" && !res.Get(opts.Transform).Exists() {
+		return fmt.Errorf("--transform: no field %s in the reply:\n%s", opts.Transform, res.Raw)
+	}
+
 	switch strings.ToLower(opts.Format) {
 	case "auto":
 		autoOpts := opts
 		autoOpts.Format = "json"
 		return ShowJSON(res, autoOpts)
 	case "explore":
-		if !isTerminal(opts.Stdout) {
+		// The explorer draws on os.Stdout, even when opts.Stdout is another stream.
+		if !isTerminal(opts.Stdout) || !isTerminal(os.Stdout) {
 			if opts.ExplicitFormat {
 				fmt.Fprint(opts.Stderr, warningExploreNotSupported)
 			}
@@ -782,7 +873,8 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 	opts.setDefaults()
 
 	if opts.Format == "explore" {
-		if isTerminal(opts.Stdout) {
+		// The explorer waits for a screenful of items, so a stream opens it only on request.
+		if isTerminal(opts.Stdout) && (opts.ExplicitFormat || !opts.stream) {
 			return jsonview.ExploreJSONStream[safeItem](opts.Title, &safeIterator[T]{Iterator: iter})
 		}
 		if opts.ExplicitFormat {
@@ -799,6 +891,8 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 
 	// Decide whether or not to use a pager based on whether it's a short output or a long output
 	usePager := false
+	isEmpty := true
+	opts.isListItem = true
 	output := []byte{}
 	numberOfNewlines := 0
 	// -1 is used to signal no limit of items to display
@@ -813,8 +907,17 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		}
 
 		output = append(output, json...)
+		isEmpty = false
 		itemsToDisplay -= 1
 		numberOfNewlines += countTerminalLines(json, terminalWidth)
+
+		if opts.stream && isTerminal(opts.Stdout) {
+			if _, err := opts.Stdout.Write(output); err != nil {
+				return err
+			}
+			output = nil
+			continue
+		}
 
 		// If the output won't fit in the terminal window, stream it to a pager. Other output has no window to fill, so
 		// it streams from the first item, and the reader of a slow stream gets each item as it arrives.
@@ -825,6 +928,10 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 	}
 
 	if !usePager {
+		// --raw-output prints plain lines, so there an empty list is no line at all.
+		if isEmpty && iter.Err() == nil && strings.EqualFold(opts.Format, "yaml") && !opts.RawOutput {
+			output = []byte("[]\n")
+		}
 		_, err := opts.Stdout.Write(output)
 		if err != nil {
 			return err
@@ -848,7 +955,11 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 			if err != nil {
 				return err
 			}
-			if err := ShowJSON(obj, pagerOpts); err != nil {
+			json, err := formatJSON(obj, pagerOpts)
+			if err != nil {
+				return err
+			}
+			if _, err := pager.Write(json); err != nil {
 				return err
 			}
 			itemsToDisplay -= 1

@@ -1,6 +1,7 @@
 package requestflag
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -846,6 +847,43 @@ func TestNullLiteralHandling(t *testing.T) {
 	})
 }
 
+func TestInvalidValueMessages(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		flag     cli.Value
+		value    string
+		expected string
+	}{
+		{"int", &cliValue[int64]{}, "lots", "expected a whole number"},
+		{"nullable int", &cliValue[*int64]{}, "1.5", "expected a whole number"},
+		{"int list", &cliValue[[]int64]{}, "lots", "expected a whole number"},
+		{"int too large", &cliValue[int64]{}, "99999999999999999999", "number out of range"},
+		{"float", &cliValue[float64]{}, "warm", "expected a number"},
+		{"float too large", &cliValue[float64]{}, "1e999", "number out of range"},
+		{"bool", &cliValue[bool]{}, "maybe", "expected true or false"},
+		{"date", &cliValue[DateValue]{}, "soon", "expected a date like 2026-01-31"},
+		{"datetime", &cliValue[DateTimeValue]{}, "soon", "expected a date and time like 2026-01-31T09:30:00Z"},
+		{"time", &cliValue[TimeValue]{}, "soon", "expected a time like 09:30:00"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.EqualError(t, tt.flag.Set(tt.value), tt.expected)
+		})
+	}
+}
+
+func TestFlagNames(t *testing.T) {
+	t.Parallel()
+
+	flag := &Flag[string]{Name: "output", Aliases: []string{"o"}}
+	assert.Equal(t, []string{"output", "o"}, flag.Names())
+}
+
 func TestFlagTypeNames(t *testing.T) {
 	t.Parallel()
 
@@ -1328,8 +1366,6 @@ func TestApplyStdinDataToFlags(t *testing.T) {
 		cmd := &cli.Command{Flags: []cli.Flag{outer, cityInner}}
 		assert.NoError(t, ApplyStdinDataToFlags(cmd, data))
 
-		// InnerFlag.IsSet() is always false by design; verify the value was written
-		// into the outer flag's underlying map instead.
 		outerVal, ok := outer.Get().(map[string]any)
 		assert.True(t, ok, "expected outer flag value to be map[string]any, got %T", outer.Get())
 		assert.Equal(t, "San Francisco", outerVal["city"])
@@ -1358,8 +1394,6 @@ func TestApplyStdinDataToFlags(t *testing.T) {
 		cmd := &cli.Command{Flags: []cli.Flag{outer, cityInner}}
 		assert.NoError(t, ApplyStdinDataToFlags(cmd, data))
 
-		// InnerFlag.IsSet() is always false by design; verify the value was written
-		// into the outer flag's underlying map instead.
 		outerVal, ok := outer.Get().(map[string]any)
 		assert.True(t, ok, "expected outer flag value to be map[string]any, got %T", outer.Get())
 		assert.Equal(t, "Portland", outerVal["city"])
@@ -1447,5 +1481,89 @@ func TestApplyStdinDataToFlags(t *testing.T) {
 		assert.NoError(t, ApplyStdinDataToFlags(cmd, map[string]any{}))
 
 		assert.False(t, flag.IsSet())
+	})
+}
+
+func TestApplyStdinDataToFlagsNestedObject(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		args     []string
+		expected any
+	}{
+		{
+			name:     "keeps a piped field that has no flag",
+			expected: map[string]any{"city": "Portland", "zip": "97201", "unit": 4},
+		},
+		{
+			name:     "inner flag replaces only its field",
+			args:     []string{"--home-address.city", "Boston"},
+			expected: map[string]any{"city": "Boston", "zip": "97201", "unit": 4},
+		},
+		{
+			name:     "outer flag replaces the object",
+			args:     []string{"--home-address", "{country: US}"},
+			expected: map[string]any{"country": "US"},
+		},
+		{
+			name:     "outer and inner flag together replace the object",
+			args:     []string{"--home-address", "{country: US}", "--home-address.city", "Boston"},
+			expected: map[string]any{"country": "US", "city": "Boston"},
+		},
+		{
+			name:     "another flag does not affect the object",
+			args:     []string{"--name", "Ada"},
+			expected: map[string]any{"city": "Portland", "zip": "97201", "unit": 4},
+		},
+	}
+
+	// These subtests don't run in parallel, because in urfave/cli v3.4.1 each Run resets the global HelpFlag.
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			name := &Flag[string]{Name: "name", BodyPath: "name"}
+			outer := &Flag[any]{Name: "home-address", BodyPath: "home_address"}
+			cmd := WithInnerFlags(cli.Command{Flags: []cli.Flag{name, outer}}, map[string][]HasOuterFlag{
+				"home-address": {
+					&InnerFlag[string]{Name: "home-address.city", InnerField: "city"},
+					&InnerFlag[string]{Name: "home-address.zip", InnerField: "zip"},
+				},
+			})
+			assert.NoError(t, cmd.Run(context.Background(), append([]string{"cmd"}, tt.args...)))
+			data := map[string]any{
+				"home_address": map[string]any{"city": "Portland", "zip": 97201, "unit": 4},
+			}
+
+			assert.NoError(t, ApplyStdinDataToFlags(&cmd, data))
+
+			assert.Equal(t, tt.expected, outer.Get())
+		})
+	}
+
+	t.Run("inner flag replaces a piped value that is not an object", func(t *testing.T) {
+		t.Parallel()
+
+		outer := &Flag[any]{Name: "address", BodyPath: "address"}
+		inner := &InnerFlag[string]{Name: "address.city", InnerField: "city", OuterFlag: outer}
+		assert.NoError(t, inner.Set("address.city", "Boston"))
+		cmd := &cli.Command{Flags: []cli.Flag{outer, inner}}
+
+		assert.NoError(t, ApplyStdinDataToFlags(cmd, map[string]any{"address": "Portland"}))
+
+		assert.Equal(t, map[string]any{"city": "Boston"}, outer.Get())
+	})
+
+	t.Run("wraps an object piped for an array flag", func(t *testing.T) {
+		t.Parallel()
+
+		outer := &Flag[[]map[string]any]{Name: "address", BodyPath: "addresses"}
+		cmd := WithInnerFlags(cli.Command{Flags: []cli.Flag{outer}}, map[string][]HasOuterFlag{
+			"address": {&InnerFlag[string]{Name: "address.city", InnerField: "city"}},
+		})
+		data := map[string]any{"addresses": map[string]any{"city": "Portland"}}
+
+		assert.NoError(t, ApplyStdinDataToFlags(&cmd, data))
+
+		assert.Equal(t, []map[string]any{{"city": "Portland"}}, outer.Get())
 	})
 }

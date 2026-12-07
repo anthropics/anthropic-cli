@@ -3,6 +3,7 @@ package cmd
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/claude"
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/render"
+	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
@@ -105,6 +107,17 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 	lock, err := loadApplyLockfile(registry, cmd)
 	if err != nil {
 		return err
+	}
+	if !cmd.Bool("dry-run") {
+		unlock, err := lockApply(lock.Path)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		// Another apply may have saved it before this one took the lock.
+		if lock, err = core.LoadLockfile(registry, lock.Path); err != nil {
+			return err
+		}
 	}
 	root := lock.Root()
 
@@ -216,7 +229,7 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 	}
 
 	if !cmd.Bool("yes") {
-		ok, err := confirmApply(renderer, plan)
+		ok, err := confirmApply(ctx, renderer, plan)
 		if err != nil {
 			return err
 		}
@@ -232,6 +245,10 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 		Report: renderer.Applied,
 	}
 	renderer.BeginApply(plan)
+	defer context.AfterFunc(ctx, func() {
+		stop() // so that a second signal ends the process
+		fmt.Fprintln(os.Stderr, "\nFinishing the current change. Press Ctrl-C again to stop now.")
+	})()
 	result, err := applier.Apply(ctx, plan)
 	if result != nil {
 		renderer.RenderResult(result, lock.Path, err)
@@ -273,6 +290,43 @@ func loadApplyLockfile(registry *core.Registry, cmd *cli.Command) (*core.Lockfil
 		return nil, err
 	}
 	return core.FindLockfile(registry, wd)
+}
+
+// lockApply refuses to start while another apply uses the lockfile at path, and
+// keeps others out until the returned function is called or the process ends.
+func lockApply(path string) (unlock func(), err error) {
+	f, err := openApplyLock(path)
+	if err == nil {
+		err = tryLockFile(f)
+	}
+	if errors.Is(err, errFileLocked) {
+		f.Close()
+		return nil, fmt.Errorf("another `ant apply` is using %s; run this again when it finishes", render.DisplayPath(path))
+	}
+	if err != nil {
+		fmt.Fprintf(termsafe.Stderr, "warning: could not check whether another `ant apply` is running: %v\n", err)
+	}
+	return func() {
+		unlockFile(f)
+		f.Close()
+	}, nil
+}
+
+// openApplyLock opens the file that stands for the lockfile at path. Locking the
+// lockfile itself would not last, because every save replaces it.
+func openApplyLock(path string) (*os.File, error) {
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		path = filepath.Join(dir, filepath.Base(path))
+	}
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(base, "anthropic", "apply-locks")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(filepath.Join(dir, fmt.Sprintf("%x", sha256.Sum256([]byte(path)))), os.O_CREATE|os.O_RDWR, 0o600)
 }
 
 // identifyOrigin says where these credentials act. The host is decided
@@ -331,8 +385,8 @@ func profileInUse(cmd *cli.Command) *config.Config {
 	cfg, explicit := loadProfileIfUsable(cmd)
 	root := cmd.Root()
 	fed := federationFromRoot(root)
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	switch {
 	case cfg == nil, apiKeySet, authTokenSet:
 		return nil
@@ -350,8 +404,8 @@ func profileInUse(cmd *cli.Command) *config.Config {
 // Google Cloud tier, by the client's own precedence.
 func googleCloudInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !googleCloudFromRoot(root).AnySet() {
 		return false
 	}
@@ -365,8 +419,8 @@ func googleCloudInUse(cmd *cli.Command) bool {
 // by the client's own precedence.
 func awsInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !awsFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() {
 		return false
 	}
@@ -380,8 +434,8 @@ func awsInUse(cmd *cli.Command) bool {
 // tier, by the client's own precedence.
 func foundryInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !foundryFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() || awsFromRoot(root).AnySet() {
 		return false
 	}
@@ -393,8 +447,8 @@ func foundryInUse(cmd *cli.Command) bool {
 
 func bedrockInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !bedrockFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() || awsFromRoot(root).AnySet() || foundryFromRoot(root).AnySet() {
 		return false
 	}
@@ -421,8 +475,8 @@ func describeOrigin(cmd *cli.Command, o core.Origin) render.OriginSummary {
 	c := render.OriginSummary{Host: hostOf(o.BaseURL), Organization: o.OrganizationID, Workspace: o.WorkspaceID}
 	root := cmd.Root()
 	cfg := profileInUse(cmd)
-	_, apiKeySet := directCredential("api-key")
-	_, authTokenSet := directCredential("auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	switch {
 	case cfg != nil:
 		name, dir := activeProfile(cmd)
@@ -561,7 +615,9 @@ func offerUntracked(ctx context.Context, r *render.Renderer, loader *core.Loader
 		return err
 	}
 	r.Untracked(lock.Root(), found, !lock.Existed())
+	answered := exitOnInterrupt(ctx)
 	ok, err := r.Confirm(os.Stdin, fmt.Sprintf("Add %s to this apply?", itOrThese(len(found))))
+	answered()
 	if err != nil || !ok {
 		return err
 	}
@@ -603,10 +659,11 @@ func canPrompt(stdoutIsTerminal, stdinIsPiped bool) error {
 // terminal to ask. When the plan has details to show, "d" redraws it the other
 // way and asks again. Any other answer but yes, including an empty line,
 // declines.
-func confirmApply(r *render.Renderer, plan *core.Plan) (bool, error) {
+func confirmApply(ctx context.Context, r *render.Renderer, plan *core.Plan) (bool, error) {
 	if err := canPrompt(isTerminal(os.Stdout), isInputPiped()); err != nil {
 		return false, err
 	}
+	defer exitOnInterrupt(ctx)()
 	reader := bufio.NewReader(os.Stdin)
 	hasDetails := r.HasDetails(plan)
 	for {
@@ -632,4 +689,13 @@ func confirmApply(r *render.Renderer, plan *core.Plan) (bool, error) {
 		}
 		return false, nil
 	}
+}
+
+// exitOnInterrupt ends the process once ctx is cancelled, because cancelling
+// ctx can't stop a read from the terminal. Call answered after that read.
+func exitOnInterrupt(ctx context.Context) (answered func() bool) {
+	return context.AfterFunc(ctx, func() {
+		fmt.Fprintln(os.Stdout, "\nAborted.")
+		os.Exit(130)
+	})
 }

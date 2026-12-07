@@ -13,7 +13,7 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
 
   - id: linux
     goos: [linux]
@@ -24,7 +24,7 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
 
   # CI builds only the macos/linux/windows ids; the *-extra ids are release-only.
   - id: linux-extra
@@ -36,7 +36,7 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
 
   - id: windows
     goos: [windows]
@@ -45,7 +45,7 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
 
   - id: windows-extra
     goos: [windows]
@@ -54,13 +54,14 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
 
 archives:
   - id: linux-archive
     ids: [linux, linux-extra]
     name_template: '{{ .ProjectName }}_{{ .Version }}_linux_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}'
     formats: [tar.gz]
+    builds_info: { owner: root, group: root }
     files:
       - LICENSE*
       - completions/*

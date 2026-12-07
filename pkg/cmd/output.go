@@ -10,6 +10,7 @@ import (
 	"github.com/anthropics/anthropic-cli/v2/internal/jsonview"
 	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
 	"github.com/tidwall/gjson"
+	"github.com/urfave/cli/v3"
 )
 
 // rendersToTerminal is true for the pipe that feeds the pager too, because the pager only runs on a terminal.
@@ -31,6 +32,19 @@ func displayedJSON(res gjson.Result, opts ShowJSONOpts) gjson.Result {
 		return gjson.Parse(termsafe.JSON(res.Raw))
 	}
 	return res
+}
+
+// requestedJSON is for a command that prints text by default. ok is false unless a flag asked for JSON.
+func requestedJSON(cmd *cli.Command, title string) (opts ShowJSONOpts, ok bool) {
+	root := cmd.Root()
+	opts = ShowJSONOpts{
+		ExplicitFormat: root.IsSet("format"),
+		Format:         root.String("format"),
+		RawOutput:      root.Bool("raw-output"),
+		Title:          title,
+		Transform:      root.String("transform"),
+	}
+	return opts, opts.ExplicitFormat || opts.Transform != ""
 }
 
 // safeIterator gives the explorer, which only runs on a terminal, items that are safe to print.

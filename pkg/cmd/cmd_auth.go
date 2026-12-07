@@ -96,15 +96,13 @@ func init() {
 						Sources: cli.EnvVars("ANTHROPIC_CONSOLE_URL"),
 					},
 					&cli.StringFlag{
-						Name:    "base-url",
-						Usage:   "API base URL for token exchange (default: " + defaultBaseURL + ")",
-						Sources: cli.EnvVars("ANTHROPIC_BASE_URL"),
+						Name:  "base-url",
+						Usage: "API base URL for token exchange (default: " + defaultBaseURL + ")",
 						// Hidden so --help lists --base-url once (the root
-						// command also defines it as a global flag). Kept as a
-						// local flag for the ANTHROPIC_BASE_URL env source,
-						// which the global flag doesn't provide. No Value: —
-						// resolveBaseURL falls through to the profile's
-						// base_url then defaultBaseURL.
+						// command also defines it as a global flag). No env
+						// source or Value: authLogin falls through to
+						// ANTHROPIC_BASE_URL, the profile's base_url, then
+						// defaultBaseURL.
 						Hidden: true,
 					},
 					&cli.BoolFlag{
@@ -203,6 +201,14 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	// the same profile; the race window is bounded by user approval latency.
 	_, statErr := os.Stat(config.ProfilePath(dir, profile))
 	bootstrapping := errors.Is(statErr, fs.ErrNotExist)
+	if !bootstrapping && c.Root().String("profile") != "" && c.String("console-url") == "" {
+		// The variable still applies to a new profile, which saves it, and with a
+		// Console URL, which must be for the same deployment.
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
+	if err := checkBaseURLEnv(c.String("base-url")); err != nil {
+		return err
+	}
 	if bootstrapping {
 		fmt.Fprintf(os.Stderr, "Creating profile %q.\n", profile)
 	}
@@ -225,7 +231,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	if config.RequireSecureTokenEndpoint(consoleURL) != nil {
 		return fmt.Errorf("refusing to sign in through non-https console URL %q", consoleURL)
 	}
-	baseURL := resolveBaseURL(c.String("base-url"), prev)
+	baseURL := resolveBaseURL(cmp.Or(c.String("base-url"), os.Getenv("ANTHROPIC_BASE_URL")), prev)
 	if err := config.RequireSecureTokenEndpoint(baseURL); err != nil {
 		return err
 	}
@@ -454,7 +460,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 			}
 			cfg.AuthenticationInfo.UserOAuth.Scope = scope
 		}
-		if c.IsSet("base-url") && baseURL != defaultBaseURL {
+		if baseURL != defaultBaseURL {
 			cfg.BaseURL = baseURL
 		}
 		if c.IsSet("console-url") {
@@ -525,7 +531,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	if data, err := os.ReadFile(config.ActiveConfigPath(dir)); err == nil {
 		prevActive = strings.TrimSpace(string(data))
 	}
-	wantActivate := c.Root().IsSet("profile") || prevActive == ""
+	wantActivate := profileIsExplicit(c) || prevActive == ""
 	activated := false
 	if wantActivate && prevActive != profile {
 		if err := config.SetActiveProfile(dir, profile); err != nil {
@@ -565,6 +571,12 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 }
 
 func authLogout(ctx context.Context, c *cli.Command) error {
+	if c.Root().String("profile") != "" {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
+	if err := checkBaseURLEnv(""); err != nil {
+		return err
+	}
 	dir := config.DefaultDir()
 	if c.Bool("all") {
 		revokeAllTokens(ctx, dir)
@@ -663,14 +675,21 @@ func readCredentials(cfg *config.Config, dir, profile string) (storedCredentials
 }
 
 func authStatus(ctx context.Context, c *cli.Command) error {
+	if profileFlagInUse(c.Root()) {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
 	dir := config.DefaultDir()
 	profile, profileSource := activeProfileWithSource(c, dir)
 
+	jsonOpts, asJSON := requestedJSON(c, "auth status")
+
 	out := os.Stdout
-	fmt.Fprintf(out, "Active profile:  %s (%s)\n", profile, profileSource)
-	fmt.Fprintf(out, "Config dir:      %s\n", dir)
-	fmt.Fprintf(out, "Profile config:  %s\n", config.ProfilePath(dir, profile))
-	fmt.Fprintf(out, "Credentials:     %s\n", config.ProfileCredentialsPath(dir, profile))
+	if !asJSON {
+		fmt.Fprintf(out, "Active profile:  %s (%s)\n", profile, profileSource)
+		fmt.Fprintf(out, "Config dir:      %s\n", dir)
+		fmt.Fprintf(out, "Profile config:  %s\n", config.ProfilePath(dir, profile))
+		fmt.Fprintf(out, "Credentials:     %s\n", config.ProfileCredentialsPath(dir, profile))
+	}
 
 	cfg, cfgErr := loadProfileConfig(dir, profile)
 	var creds storedCredentials
@@ -684,8 +703,8 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	if err := applyStdinCredential(root); err != nil {
 		return err
 	}
-	apiKey, apiKeySet := directCredential("api-key")
-	authToken, authTokenSet := directCredential("auth-token")
+	apiKey, apiKeySet := anthropicCredential(root, "api-key")
+	authToken, authTokenSet := anthropicCredential(root, "auth-token")
 	fed := federationFromRoot(root)
 	fedReady := fed.AnySet() && len(fed.Missing()) == 0
 	fedMissing := fed.Missing()
@@ -706,6 +725,8 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		credWinner = 1
 	case authTokenSet:
 		credWinner = 2
+	case requireNamedProfile(c) != nil:
+		// Requests fail, whatever else is configured.
 	case profileTokenPresent && profileExplicit:
 		credWinner = 3
 	case fedReady:
@@ -720,6 +741,23 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		credWinner = 8
 	case profileTokenPresent:
 		credWinner = 9
+	}
+
+	if asJSON {
+		status := authStatusJSON{ActiveProfile: profile, ConfigDir: dir}
+		// In the order of credWinner.
+		status.Credential = nullable([]string{"", "api_key", "auth_token", "profile", "federation", "google_cloud", "aws", "foundry", "bedrock", "profile"}[credWinner])
+		if credWinner == 3 || credWinner == 9 {
+			status.OrganizationID = nullable(creds.OrganizationUUID)
+			if creds.ExpiresAt != 0 {
+				status.ExpiresAt = nullable(time.Unix(creds.ExpiresAt, 0).UTC().Format(time.RFC3339))
+			}
+		}
+		res, err := itemJSON(status)
+		if err != nil {
+			return err
+		}
+		return ShowJSON(res, jsonOpts)
 	}
 
 	fmt.Fprintln(out)
@@ -1053,11 +1091,27 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	return nil
 }
 
+// authStatusJSON holds no part of any credential, because scripts tend to log JSON. Its keys are always present, since
+// --transform fails on a missing one.
+type authStatusJSON struct {
+	ActiveProfile string  `json:"active_profile"`
+	ConfigDir     string  `json:"config_dir"`
+	Credential    *string `json:"credential"`
+	// These describe the profile's login, and are null when another credential is in use.
+	OrganizationID *string `json:"organization_id"`
+	ExpiresAt      *string `json:"expires_at"`
+}
+
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 // activeProfileWithSource mirrors activeProfile but returns a human-readable
 // description of which tier resolved the active profile, for use in status
-// output. The global --profile flag's Sources include ANTHROPIC_PROFILE, so
-// IsSet covers both; the LookupEnv branch is a defensive fallback for callers
-// that pass a Command not yet Run() (or nil).
+// output.
 func activeProfileWithSource(c *cli.Command, dir string) (profile, source string) {
 	const explicitSrc = "from --profile / ANTHROPIC_PROFILE"
 	if c != nil && c.Root().IsSet("profile") {
@@ -1144,6 +1198,12 @@ func formatRemaining(d time.Duration) string {
 const printCredentialsRefreshThreshold = 120 * time.Second
 
 func authPrintCredentials(ctx context.Context, c *cli.Command) error {
+	if c.Root().String("profile") != "" {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
+	if err := checkBaseURLEnv(""); err != nil {
+		return err
+	}
 	if c.Bool("access-token") && c.Bool("env") {
 		return fmt.Errorf("--access-token and --env are mutually exclusive")
 	}

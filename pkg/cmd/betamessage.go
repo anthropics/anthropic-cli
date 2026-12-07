@@ -968,6 +968,7 @@ func handleBetaMessagesCreate(ctx context.Context, cmd *cli.Command) error {
 			RawOutput:      cmd.Root().Bool("raw-output"),
 			Title:          "beta:messages create",
 			Transform:      transform,
+			stream:         true,
 		})
 	} else {
 		var res []byte

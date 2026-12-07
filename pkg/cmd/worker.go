@@ -92,6 +92,14 @@ func unrestrictedPathsFlag() cli.Flag {
 var errUnrestrictedPaths = errors.New("--unrestricted-paths is no longer supported: the file tools always stay inside --workdir and the session's attached memory stores; remove the flag")
 
 func handleWorkerPoll(ctx context.Context, cmd *cli.Command) error {
+	baseURL := cmd.String("base-url")
+	if script := cmd.String("on-work"); script != "" && script != "in-process" {
+		// The script inherits the variable, not the flag.
+		baseURL = ""
+	}
+	if err := checkBaseURLEnv(baseURL); err != nil {
+		return err
+	}
 	if cmd.Bool("unrestricted-paths") {
 		return errUnrestrictedPaths
 	}
@@ -158,6 +166,9 @@ func handleWorkerPoll(ctx context.Context, cmd *cli.Command) error {
 }
 
 func handleWorkerRun(ctx context.Context, cmd *cli.Command) error {
+	if err := checkBaseURLEnv(cmd.String("base-url")); err != nil {
+		return err
+	}
 	if cmd.Bool("unrestricted-paths") {
 		return errUnrestrictedPaths
 	}

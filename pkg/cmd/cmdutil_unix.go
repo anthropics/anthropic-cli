@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -30,31 +29,15 @@ func streamOutputOSSpecific(label string, generateOutput func(w *os.File) error)
 		// Fall back to pipe if socket setup fails
 		return streamToPagerWithPipe(label, generateOutput)
 	}
-	defer pagerInput.Close()
 
-	outputErr := generateOutput(pagerInput)
-
-	// Close the file NOW before we wait for the child process to terminate.
-	// This way, the child will receive the end-of-file signal and know that
-	// there is no more input. Otherwise the child process may block
-	// indefinitely waiting for another line (this can happen when streaming
-	// less than a screenful of data to a pager).
-	pagerInput.Close()
-
-	// Wait for child process to exit, even after a failure: a pager that outlives
-	// the command shares the terminal with the user's shell.
-	var wstatus syscall.WaitStatus
-	_, err = syscall.Wait4(pid, &wstatus, 0, nil)
-
-	// If the pager exits before reading all input, then generateOutput() will
-	// produce a broken pipe error, which is fine and we don't want to propagate it.
-	if outputErr != nil && !strings.Contains(outputErr.Error(), "broken pipe") {
-		return outputErr
-	}
-	if wstatus.ExitStatus() != 0 {
-		return fmt.Errorf("Pager exited with non-zero exit status: %d", wstatus.ExitStatus())
-	}
-	return err
+	return feedPager(pagerInput, generateOutput, func() error {
+		var wstatus syscall.WaitStatus
+		_, err := syscall.Wait4(pid, &wstatus, 0, nil)
+		if wstatus.ExitStatus() != 0 {
+			return fmt.Errorf("Pager exited with non-zero exit status: %d", wstatus.ExitStatus())
+		}
+		return err
+	})
 }
 
 func openSocketPairPager(label string) (*os.File, int, error) {
@@ -94,7 +77,7 @@ func openSocketPairPager(label string) (*os.File, int, error) {
 
 	pagerPath, err := exec.LookPath(pagerProgram)
 	if err != nil {
-		unix.Close(parentFd)
+		parentConn.Close()
 		return nil, 0, err
 	}
 
@@ -114,7 +97,7 @@ func openSocketPairPager(label string) (*os.File, int, error) {
 
 	pid, err := syscall.ForkExec(pagerPath, []string{pagerProgram}, procAttr)
 	if err != nil {
-		unix.Close(parentFd)
+		parentConn.Close()
 		return nil, 0, err
 	}
 

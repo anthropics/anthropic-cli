@@ -22,13 +22,6 @@ func main() {
 		prepareForAutocomplete(app)
 	}
 
-	if baseURL, ok := os.LookupEnv("ANTHROPIC_BASE_URL"); ok {
-		if err := cmd.ValidateBaseURL(baseURL, "ANTHROPIC_BASE_URL"); err != nil {
-			fmt.Fprintf(termsafe.Stderr, "%s\n", err.Error())
-			os.Exit(1)
-		}
-	}
-
 	if err := app.Run(context.Background(), os.Args); err != nil {
 		exitCode := 1
 
@@ -46,13 +39,18 @@ func main() {
 				reason = fmt.Sprintf("%s: %s", json.Get("error.type"), json.Get("error.message"))
 			}
 			fmt.Fprintf(termsafe.Stderr, "%s %q: %s\n", apierr.Request.Method, apierr.Request.URL, reason)
+			transform := app.String("transform-error")
+			if !json.Get(transform).Exists() {
+				transform = "" // Show the whole error instead.
+			}
 			format := app.String("format-error")
 			show_err := cmd.ShowJSON(json, cmd.ShowJSONOpts{
 				ExplicitFormat: app.IsSet("format-error"),
 				Format:         format,
 				RawOutput:      app.Bool("raw-output"),
+				Stdout:         os.Stderr,
 				Title:          "Error",
-				Transform:      app.String("transform-error"),
+				Transform:      transform,
 			})
 			if show_err != nil {
 				// Just print the original error:

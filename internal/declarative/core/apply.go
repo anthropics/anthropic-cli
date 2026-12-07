@@ -24,8 +24,7 @@ type Applied struct {
 	// ID is the resource's identifier after the operation, when it has one.
 	ID string
 	// Outcome is what was actually done: "created", "updated", "unchanged",
-	// the kind's Destroy.Past, "already gone" — or "failed" or "interrupted",
-	// with Err set.
+	// the kind's Destroy.Past, "already gone" — or "failed", with Err set.
 	Outcome string
 	Err     error
 }
@@ -38,8 +37,9 @@ type Result struct {
 	Unchanged int
 }
 
-// Apply executes the plan in order and stops at the first failure. A plan with
-// any blocked change is refused before anything is sent, with a nil Result.
+// Apply executes the plan in order and stops at the first failure. Canceling ctx
+// stops it once the change in progress is done and recorded. A plan with any
+// blocked change is refused before anything is sent, with a nil Result.
 // Otherwise the Result counts what was done, even alongside an error, and the
 // lockfile has been saved.
 func (a *Applier) Apply(ctx context.Context, plan *Plan) (*Result, error) {
@@ -51,21 +51,18 @@ func (a *Applier) Apply(ctx context.Context, plan *Plan) (*Result, error) {
 	resolved := map[string]Target{}
 
 	for _, change := range plan.Changes {
-		if err := ctx.Err(); err != nil {
-			return result, a.saveState(err)
+		if ctx.Err() != nil {
+			return result, a.saveState(errors.New("interrupted"))
 		}
-		target, err := a.applyOne(ctx, plan.builder, change, resolved, result)
+		// A create cut off mid-request can still land, and with no ID recorded
+		// for it the next apply would create a second one.
+		target, err := a.applyOne(context.WithoutCancel(ctx), plan.builder, change, resolved, result)
 		if err != nil {
-			outcome := "failed"
-			if errors.Is(err, context.Canceled) {
-				// The write may or may not have landed; the next plan will say.
-				outcome, err = "interrupted", fmt.Errorf("interrupted")
-			}
 			id := ""
 			if change.Entry != nil {
 				id = change.Entry.ID
 			}
-			a.report(change, id, outcome, err)
+			a.report(change, id, "failed", err)
 			// Persist whatever succeeded before returning the failure.
 			return result, a.saveState(fmt.Errorf("%s: %w", change.Key, err))
 		}
