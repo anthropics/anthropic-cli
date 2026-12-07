@@ -3,7 +3,7 @@ module github.com/anthropics/anthropic-cli/v2
 go 1.26.11
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.18.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.19.0
 	github.com/aws/aws-sdk-go-v2/config v1.27.27
 	github.com/charmbracelet/bubbles v0.21.0
 	github.com/charmbracelet/bubbletea v1.3.6
