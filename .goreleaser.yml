@@ -61,6 +61,7 @@ archives:
     ids: [linux, linux-extra]
     name_template: '{{ .ProjectName }}_{{ .Version }}_linux_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}'
     formats: [tar.gz]
+    builds_info: { owner: root, group: root }
     files:
       - LICENSE*
       - completions/*
