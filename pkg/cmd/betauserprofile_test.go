@@ -15,11 +15,10 @@ func TestBetaUserProfilesCreate(t *testing.T) {
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:user-profiles", "create",
 			"--access-type", "application",
-			"--external-id", "x",
 			"--external-user-details", "{account_status: active, country: US, email_hash: x, entity_type: business, name_hash: x, onboarded_at: '2024-11-02T08:15:00Z', reference_id: user_12345}",
-			"--external-user-onboarded-at", "'2019-12-27T18:11:19.117Z'",
 			"--metadata", "{}",
 			"--name", "Example User",
+			"--policy-attestations", "{foo: {eligibility_list_id: eligibility_list_id, type: list}}",
 			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
@@ -35,7 +34,6 @@ func TestBetaUserProfilesCreate(t *testing.T) {
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:user-profiles", "create",
 			"--access-type", "application",
-			"--external-id", "x",
 			"--external-user-details.account-status", "active",
 			"--external-user-details.country", "US",
 			"--external-user-details.email-hash", "x",
@@ -43,9 +41,9 @@ func TestBetaUserProfilesCreate(t *testing.T) {
 			"--external-user-details.name-hash", "x",
 			"--external-user-details.onboarded-at", "2024-11-02T08:15:00Z",
 			"--external-user-details.reference-id", "user_12345",
-			"--external-user-onboarded-at", "'2019-12-27T18:11:19.117Z'",
 			"--metadata", "{}",
 			"--name", "Example User",
+			"--policy-attestations", "{foo: {eligibility_list_id: eligibility_list_id, type: list}}",
 			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
@@ -55,7 +53,6 @@ func TestBetaUserProfilesCreate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"access_type: application\n" +
-			"external_id: x\n" +
 			"external_user_details:\n" +
 			"  account_status: active\n" +
 			"  country: US\n" +
@@ -64,9 +61,12 @@ func TestBetaUserProfilesCreate(t *testing.T) {
 			"  name_hash: x\n" +
 			"  onboarded_at: '2024-11-02T08:15:00Z'\n" +
 			"  reference_id: user_12345\n" +
-			"external_user_onboarded_at: '2019-12-27T18:11:19.117Z'\n" +
 			"metadata: {}\n" +
-			"name: Example User\n")
+			"name: Example User\n" +
+			"policy_attestations:\n" +
+			"  foo:\n" +
+			"    eligibility_list_id: eligibility_list_id\n" +
+			"    type: list\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
@@ -100,11 +100,10 @@ func TestBetaUserProfilesUpdate(t *testing.T) {
 			"beta:user-profiles", "update",
 			"--user-profile-id", "uprof_011CZkZCu8hGbp5mYRQgUmz9",
 			"--access-type", "application",
-			"--external-id", "x",
 			"--external-user-details", "{account_status: suspended, country: SE, email_hash: x, entity_type: individual, name_hash: x, onboarded_at: '2019-12-27T18:11:19.117Z', reference_id: x}",
-			"--external-user-onboarded-at", "'2019-12-27T18:11:19.117Z'",
 			"--metadata", "{foo: string}",
 			"--name", "x",
+			"--policy-attestations", "{foo: {eligibility_list_id: eligibility_list_id, type: list}}",
 			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
@@ -121,7 +120,6 @@ func TestBetaUserProfilesUpdate(t *testing.T) {
 			"beta:user-profiles", "update",
 			"--user-profile-id", "uprof_011CZkZCu8hGbp5mYRQgUmz9",
 			"--access-type", "application",
-			"--external-id", "x",
 			"--external-user-details.account-status", "suspended",
 			"--external-user-details.country", "SE",
 			"--external-user-details.email-hash", "x",
@@ -129,9 +127,9 @@ func TestBetaUserProfilesUpdate(t *testing.T) {
 			"--external-user-details.name-hash", "x",
 			"--external-user-details.onboarded-at", "2019-12-27T18:11:19.117Z",
 			"--external-user-details.reference-id", "x",
-			"--external-user-onboarded-at", "'2019-12-27T18:11:19.117Z'",
 			"--metadata", "{foo: string}",
 			"--name", "x",
+			"--policy-attestations", "{foo: {eligibility_list_id: eligibility_list_id, type: list}}",
 			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
@@ -141,7 +139,6 @@ func TestBetaUserProfilesUpdate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"access_type: application\n" +
-			"external_id: x\n" +
 			"external_user_details:\n" +
 			"  account_status: suspended\n" +
 			"  country: SE\n" +
@@ -150,10 +147,13 @@ func TestBetaUserProfilesUpdate(t *testing.T) {
 			"  name_hash: x\n" +
 			"  onboarded_at: '2019-12-27T18:11:19.117Z'\n" +
 			"  reference_id: x\n" +
-			"external_user_onboarded_at: '2019-12-27T18:11:19.117Z'\n" +
 			"metadata:\n" +
 			"  foo: string\n" +
-			"name: x\n")
+			"name: x\n" +
+			"policy_attestations:\n" +
+			"  foo:\n" +
+			"    eligibility_list_id: eligibility_list_id\n" +
+			"    type: list\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
@@ -173,6 +173,7 @@ func TestBetaUserProfilesList(t *testing.T) {
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:user-profiles", "list",
 			"--max-items", "10",
+			"--enforcement-status", "unrestricted",
 			"--limit", "0",
 			"--order", "asc",
 			"--order-by", "created_at",

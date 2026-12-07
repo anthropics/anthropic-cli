@@ -22,20 +22,10 @@ var betaUserProfilesCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "How the platform uses the API for this entity. `application` (default): the profile represents an individual end-user of the platform's product. `passthrough`: the profile identifies a company the platform resells Claude access to.\n\n- `application` - The user profile represents an individual end-user of a product that the platform builds on the API. New profiles get this value by default.\n- `passthrough` - The user profile represents a company that the platform resells Claude access to.",
 			BodyPath: "access_type",
 		},
-		&requestflag.Flag[*string]{
-			Name:     "external-id",
-			Usage:    "Platform's own identifier for this user. Not enforced unique. Maximum 255 characters. Legacy field, accepted only under the `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta headers; without one of them, send `external_user_details.reference_id`.",
-			BodyPath: "external_id",
-		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "external-user-details",
 			Usage:    "Details about the entity this profile represents, as the platform states them. Every field is optional. Not accepted under the legacy `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta headers, which take the top-level `external_id` (and, under `user-profiles-2026-08-18`, `external_user_onboarded_at`) instead.",
 			BodyPath: "external_user_details",
-		},
-		&requestflag.Flag[any]{
-			Name:     "external-user-onboarded-at",
-			Usage:    "When the entity this profile represents opened its account with the platform, in RFC 3339 format: for an `application` profile, when the end-user signed up; for a `passthrough` profile, when the company became the platform's customer. Must be a complete timestamp no more than 1 minute in the future. Optional. Legacy field, accepted only under the `user-profiles-2026-08-18` beta header; without a legacy header, send `external_user_details.onboarded_at`.",
-			BodyPath: "external_user_onboarded_at",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "metadata",
@@ -46,6 +36,11 @@ var betaUserProfilesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:     "name",
 			Usage:    "Optional for all profiles. Real-world name of the entity this profile represents (company or individual); for a company the platform resells Claude access to (`access_type` `passthrough`), that company's name where known. Maximum 255 characters.",
 			BodyPath: "name",
+		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "policy-attestations",
+			Usage:    "Policy attestations to record on the new profile, keyed by attestation key (for example `efs_edc_20261119`). Each value says how the platform established the attestation. A key sent with `null` records nothing. Keys must be attestation keys that Anthropic has published; any other key is rejected. Needs the `platform-efs-attestation-2026-11-05` beta header, and only platforms that Anthropic has approved for this can send it.",
+			BodyPath: "policy_attestations",
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
@@ -144,20 +139,10 @@ var betaUserProfilesUpdate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "If present, replaces the stored access type. Omit to leave unchanged.\n\n- `application` - The user profile represents an individual end-user of a product that the platform builds on the API. New profiles get this value by default.\n- `passthrough` - The user profile represents a company that the platform resells Claude access to.",
 			BodyPath: "access_type",
 		},
-		&requestflag.Flag[*string]{
-			Name:     "external-id",
-			Usage:    "If present, replaces the stored external_id. Omit to leave unchanged. Maximum 255 characters. Legacy field, accepted only under the `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta headers; without one of them, send `external_user_details.reference_id`.",
-			BodyPath: "external_id",
-		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "external-user-details",
 			Usage:    "Details about the entity this profile represents, as the platform states them. Each field sent replaces the stored value; omit a field to leave it unchanged. Once set, a value cannot be cleared and `null` is rejected. Not accepted under the legacy `user-profiles-2026-03-24` and `user-profiles-2026-08-18` beta headers.",
 			BodyPath: "external_user_details",
-		},
-		&requestflag.Flag[any]{
-			Name:     "external-user-onboarded-at",
-			Usage:    "If present, replaces the stored account creation time. Omit to leave unchanged; once set, the value cannot be cleared and `null` is rejected. Must be a complete RFC 3339 timestamp no more than 1 minute in the future. Legacy field, accepted only under the `user-profiles-2026-08-18` beta header; without a legacy header, send `external_user_details.onboarded_at`.",
-			BodyPath: "external_user_onboarded_at",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "metadata",
@@ -168,6 +153,11 @@ var betaUserProfilesUpdate = requestflag.WithInnerFlags(cli.Command{
 			Name:     "name",
 			Usage:    "If present, replaces the stored name. Omit to leave unchanged. Maximum 255 characters.",
 			BodyPath: "name",
+		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "policy-attestations",
+			Usage:    "Policy attestations to merge into the stored set, keyed by attestation key (for example `efs_edc_20261119`). Each value says how the platform established the attestation, and replaces the stored value whole. A key sent with `null` is withdrawn. Keys not provided are left unchanged. Keys must be attestation keys that Anthropic has published; any other key is rejected. Needs the `platform-efs-attestation-2026-11-05` beta header, and only platforms that Anthropic has approved for this can send it.",
+			BodyPath: "policy_attestations",
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
@@ -227,6 +217,11 @@ var betaUserProfilesList = cli.Command{
 	Usage:   "List the user profiles in your organization, newest first by default.",
 	Suggest: true,
 	Flags: []cli.Flag{
+		&requestflag.Flag[[]string]{
+			Name:      "enforcement-status",
+			Usage:     "Return only the user profiles whose `enforcement_status` is one of these values: `unrestricted`, `pending`, `restricted` or `banned`. Repeat the parameter to match any of several. With it set, a page may hold fewer than `limit` profiles, or none, and still carry a `next_page`: the service examines a bounded number of profiles per request, and only a null `next_page` means the listing is complete. Rejected with `invalid_request_error` under the `user-profiles-2026-09-04` and earlier beta headers. Fails with `overloaded_error` when a profile's enforcement actions cannot be read for the moment.",
+			QueryPath: "enforcement_status",
+		},
 		&requestflag.Flag[int64]{
 			Name:      "limit",
 			Usage:     "The maximum number of user profiles to return, from 1 to 100. Defaults to 20.",

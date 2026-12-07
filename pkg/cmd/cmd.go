@@ -747,6 +747,16 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:user-profiles:eligibility-lists",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaUserProfilesEligibilityListsRetrieve,
+					&betaUserProfilesEligibilityListsList,
+					&betaUserProfilesEligibilityListsDownload,
+				},
+			},
+			{
 				Name:     "beta:user-profiles:providers:google:data-controls",
 				Category: "API RESOURCE",
 				Suggest:  true,
