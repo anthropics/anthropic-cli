@@ -38,8 +38,8 @@ jobs:
           private-key: ${{ secrets.GO_PRIVATE_READER_PRIVATE_KEY }}
           go-staging-repo: ${{ vars.GO_STAGING_REPO }}
 
-      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base.
-      # With more than one open PR from the branch there is no single base, so none is used.
+      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base. If that
+      # has none either, or the branch doesn't have exactly one open PR, it uses the default branch's.
       - name: Find the PR's base branch
         if: github.repository_owner == 'anthropics' && github.repository != 'anthropics/anthropic-cli'
         id: pr-base
@@ -55,10 +55,11 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
           BASE_REF: ${{ steps.pr-base.outputs.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GO_STAGING_REPO: ${{ vars.GO_STAGING_REPO }}
         run: |
-          if ! ./scripts/link "github.com/anthropics/${GO_STAGING_REPO}/v2@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/${GO_STAGING_REPO}/v2@${BASE_REF}"}; then
-            echo "::warning::Could not link the Go SDK at ${REF_NAME}${BASE_REF:+ or ${BASE_REF}}, so this build uses the Go SDK version in go.mod"
+          if ! ./scripts/link "github.com/anthropics/${GO_STAGING_REPO}/v2@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/${GO_STAGING_REPO}/v2@${BASE_REF}"} "github.com/anthropics/${GO_STAGING_REPO}/v2@${DEFAULT_BRANCH}"; then
+            echo "::warning::Could not link a branch of the Go SDK, so this build uses the Go SDK version in go.mod"
           fi
 
       - name: Bootstrap
@@ -84,8 +85,8 @@ jobs:
           private-key: ${{ secrets.GO_PRIVATE_READER_PRIVATE_KEY }}
           go-staging-repo: ${{ vars.GO_STAGING_REPO }}
 
-      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base.
-      # With more than one open PR from the branch there is no single base, so none is used.
+      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base. If that
+      # has none either, or the branch doesn't have exactly one open PR, it uses the default branch's.
       - name: Find the PR's base branch
         if: github.repository_owner == 'anthropics' && github.repository != 'anthropics/anthropic-cli'
         id: pr-base
@@ -101,10 +102,11 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
           BASE_REF: ${{ steps.pr-base.outputs.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GO_STAGING_REPO: ${{ vars.GO_STAGING_REPO }}
         run: |
-          if ! ./scripts/link "github.com/anthropics/${GO_STAGING_REPO}/v2@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/${GO_STAGING_REPO}/v2@${BASE_REF}"}; then
-            echo "::warning::Could not link the Go SDK at ${REF_NAME}${BASE_REF:+ or ${BASE_REF}}, so this build uses the Go SDK version in go.mod"
+          if ! ./scripts/link "github.com/anthropics/${GO_STAGING_REPO}/v2@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/${GO_STAGING_REPO}/v2@${BASE_REF}"} "github.com/anthropics/${GO_STAGING_REPO}/v2@${DEFAULT_BRANCH}"; then
+            echo "::warning::Could not link a branch of the Go SDK, so this build uses the Go SDK version in go.mod"
           fi
 
       - name: Bootstrap
@@ -211,8 +213,8 @@ jobs:
           private-key: ${{ secrets.GO_PRIVATE_READER_PRIVATE_KEY }}
           go-staging-repo: ${{ vars.GO_STAGING_REPO }}
 
-      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base.
-      # With more than one open PR from the branch there is no single base, so none is used.
+      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base. If that
+      # has none either, or the branch doesn't have exactly one open PR, it uses the default branch's.
       - name: Find the PR's base branch
         if: github.repository_owner == 'anthropics' && github.repository != 'anthropics/anthropic-cli'
         id: pr-base
@@ -228,10 +230,11 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
           BASE_REF: ${{ steps.pr-base.outputs.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GO_STAGING_REPO: ${{ vars.GO_STAGING_REPO }}
         run: |
-          if ! ./scripts/link "github.com/anthropics/${GO_STAGING_REPO}/v2@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/${GO_STAGING_REPO}/v2@${BASE_REF}"}; then
-            echo "::warning::Could not link the Go SDK at ${REF_NAME}${BASE_REF:+ or ${BASE_REF}}, so this build uses the Go SDK version in go.mod"
+          if ! ./scripts/link "github.com/anthropics/${GO_STAGING_REPO}/v2@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/${GO_STAGING_REPO}/v2@${BASE_REF}"} "github.com/anthropics/${GO_STAGING_REPO}/v2@${DEFAULT_BRANCH}"; then
+            echo "::warning::Could not link a branch of the Go SDK, so this build uses the Go SDK version in go.mod"
           fi
 
       - name: Bootstrap
