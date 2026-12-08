@@ -70,7 +70,7 @@ var betaOrganizationExternalKeysCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "provider-config.role-arn",
-			Usage:      "IAM role ARN. Deprecated; this field is ignored.",
+			Usage:      "IAM role ARN. This field is ignored.",
 			InnerField: "role_arn",
 		},
 		&requestflag.InnerFlag[string]{
@@ -160,7 +160,7 @@ var betaOrganizationExternalKeysUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "provider-config.role-arn",
-			Usage:      "IAM role ARN. Deprecated; this field is ignored.",
+			Usage:      "IAM role ARN. This field is ignored.",
 			InnerField: "role_arn",
 		},
 		&requestflag.InnerFlag[string]{
