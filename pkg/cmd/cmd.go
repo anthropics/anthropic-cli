@@ -1256,6 +1256,53 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:connectors",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorsRetrieve,
+					&betaOrganizationConnectorsList,
+				},
+			},
+			{
+				Name:     "beta:organization:connectors:rbac-roles",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorsRBACRolesList,
+				},
+			},
+			{
+				Name:     "beta:organization:connector-requests",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorRequestsRetrieve,
+					&betaOrganizationConnectorRequestsList,
+					&betaOrganizationConnectorRequestsApprove,
+					&betaOrganizationConnectorRequestsDeny,
+				},
+			},
+			{
+				Name:     "beta:organization:connector-requests:requesters",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorRequestsRequestersList,
+				},
+			},
+			{
+				Name:     "beta:organization:connector-request-blocks",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorRequestBlocksRetrieve,
+					&betaOrganizationConnectorRequestBlocksList,
+					&betaOrganizationConnectorRequestBlocksDelete,
+					&betaOrganizationConnectorRequestBlocksSet,
+				},
+			},
+			{
 				Name:     "beta:organization:telemetry-destinations",
 				Category: "API RESOURCE",
 				Suggest:  true,
