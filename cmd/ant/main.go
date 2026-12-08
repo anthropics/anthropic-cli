@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
 	"github.com/anthropics/anthropic-cli/v2/pkg/cmd"
@@ -38,7 +39,8 @@ func main() {
 			if apierr.Response.StatusCode < 400 {
 				reason = fmt.Sprintf("%s: %s", json.Get("error.type"), json.Get("error.message"))
 			}
-			fmt.Fprintf(termsafe.Stderr, "%s %q: %s\n", apierr.Request.Method, apierr.Request.URL, reason)
+			summary := fmt.Sprintf("%s %q: %s", apierr.Request.Method, apierr.Request.URL, reason)
+			fmt.Fprintf(termsafe.Stderr, "%s\n", strings.Replace(err.Error(), apierr.Error(), summary, 1))
 			transform := app.String("transform-error")
 			if !json.Get(transform).Exists() {
 				transform = "" // Show the whole error instead.

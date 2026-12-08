@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -28,20 +29,21 @@ func TestMain(m *testing.M) {
 			Response:   &http.Response{StatusCode: status},
 		}
 		_ = apierr.UnmarshalJSON([]byte(body))
-		cmd.Command.Action = func(context.Context, *cli.Command) error { return apierr }
+		err := fmt.Errorf(os.Getenv("TEST_API_ERROR_FORMAT"), apierr)
+		cmd.Command.Action = func(context.Context, *cli.Command) error { return err }
 		main()
 		return
 	}
 	os.Exit(m.Run())
 }
 
-// runMain runs main in a new process, where the command fails with an API error that has the given HTTP status and body.
-func runMain(t *testing.T, status int, body string, args ...string) (stdout string, stderr string, exitCode int) {
+// runMain runs main in a new process, where the command fails with an API error that has the given HTTP status and body, wrapped by fmt.Errorf with the given format, which must contain %w.
+func runMain(t *testing.T, status int, body string, format string, args ...string) (stdout string, stderr string, exitCode int) {
 	t.Helper()
 	executable, err := os.Executable()
 	require.NoError(t, err)
 	process := exec.Command(executable, args...)
-	process.Env = append(os.Environ(), "FORCE_COLOR=0", "TEST_API_ERROR_STATUS="+strconv.Itoa(status), "TEST_API_ERROR_BODY="+body)
+	process.Env = append(os.Environ(), "FORCE_COLOR=0", "TEST_API_ERROR_STATUS="+strconv.Itoa(status), "TEST_API_ERROR_BODY="+body, "TEST_API_ERROR_FORMAT="+format)
 	var stdoutBuffer, stderrBuffer bytes.Buffer
 	process.Stdout, process.Stderr = &stdoutBuffer, &stderrBuffer
 
@@ -56,16 +58,18 @@ func TestAPIErrorOutput(t *testing.T) {
 	tests := []struct {
 		name   string
 		status int
+		format string
 		stderr string
 	}{
-		{"ErrorStatus", http.StatusTooManyRequests, "POST \"https://example.com/things\": 429 Too Many Requests\n"},
-		{"ErrorEventInStream", http.StatusOK, "POST \"https://example.com/things\": overloaded_error: Overloaded\n"},
+		{"ErrorStatus", http.StatusTooManyRequests, "%w", "POST \"https://example.com/things\": 429 Too Many Requests\n"},
+		{"TextAroundError", http.StatusTooManyRequests, "before: %w\nafter", "before: POST \"https://example.com/things\": 429 Too Many Requests\nafter\n"},
+		{"ErrorEventInStream", http.StatusOK, "%w", "POST \"https://example.com/things\": overloaded_error: Overloaded\n"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			body := `{"error":{"type":"overloaded_error","message":"Overloaded"}}`
 
-			stdout, stderr, exitCode := runMain(t, test.status, body, "--format-error", "json")
+			stdout, stderr, exitCode := runMain(t, test.status, body, test.format, "--format-error", "json")
 
 			assert.Empty(t, stdout)
 			assert.JSONEq(t, body, strings.TrimPrefix(stderr, test.stderr))
@@ -87,7 +91,7 @@ func TestTransformedErrorStringOnStderr(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			body := `{"error":{"message":"Overloaded"}}`
 
-			_, stderr, _ := runMain(t, http.StatusTooManyRequests, body, test.args...)
+			_, stderr, _ := runMain(t, http.StatusTooManyRequests, body, "%w", test.args...)
 
 			assert.Equal(t, test.stderr, stderr)
 		})
@@ -95,7 +99,7 @@ func TestTransformedErrorStringOnStderr(t *testing.T) {
 }
 
 func TestTransformedErrorWithoutTheField(t *testing.T) {
-	stdout, stderr, _ := runMain(t, http.StatusTooManyRequests, `{"error":{}}`, "--format-error", "json", "--transform-error", "error.message")
+	stdout, stderr, _ := runMain(t, http.StatusTooManyRequests, `{"error":{}}`, "%w", "--format-error", "json", "--transform-error", "error.message")
 
 	assert.Contains(t, stdout+stderr, "{\n  \"error\": {}\n}\n")
 }
