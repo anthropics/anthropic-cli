@@ -14,7 +14,7 @@ func TestBetaOrganizationAnalyticsSummariesList(t *testing.T) {
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:analytics:summaries", "list",
 			"--max-items", "10",
-			"--starting-date", "'2019-12-27'",
+			"--starting-date", "'2026-09-01'",
 			"--ending-date", "'2019-12-27'",
 			"--filter", "string",
 			"--limit", "1",

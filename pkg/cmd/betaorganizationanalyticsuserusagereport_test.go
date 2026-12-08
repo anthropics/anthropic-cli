@@ -14,7 +14,7 @@ func TestBetaOrganizationAnalyticsUserUsageReportList(t *testing.T) {
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:analytics:user-usage-report", "list",
 			"--max-items", "10",
-			"--starting-at", "'2019-12-27T18:11:19.117Z'",
+			"--starting-at", "'2026-09-01T00:00:00Z'",
 			"--bucket-width", "1d",
 			"--claude-tag-category", "engaged",
 			"--claude-tag-user-id", "U0123ABCDEF",
