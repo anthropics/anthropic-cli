@@ -50,7 +50,7 @@ func TestAnotherResourceOfTypeAgentDoesNotDescribeAnAgent(t *testing.T) {
 	assert.False(t, change.IsSensitive("token"))
 }
 
-func TestAChangedTimestampIsNotDrift(t *testing.T) {
+func TestAMovedUpdatedAtIsDrift(t *testing.T) {
 	h := newHarness(t, map[string]string{
 		"environments/e.yml":  "name: e\n",
 		"memory_stores/m.yml": "name: m\n",
@@ -58,14 +58,22 @@ func TestAChangedTimestampIsNotDrift(t *testing.T) {
 		"agents/a.md":         "---\nmodel: m\n---\na\n",
 		"deployments/d.yml":   "agent: ../agents/a.md\nenvironment_id: ../environments/e.yml\n",
 	})
+	h.client.now = "2026-01-01T00:00:00Z"
 	h.apply()
 	for _, obj := range h.client.objects {
-		obj["updated_at"] = "2026-01-01T00:00:00Z"
+		obj["updated_at"] = "2026-01-02T00:00:00Z"
 	}
 
-	plan := h.plan()
+	blocked := h.plan().Blocked()
 
-	assert.False(t, plan.HasWork())
+	require.Len(t, blocked, 4, "all but the agent, which goes by its version")
+	for _, change := range blocked {
+		assert.Contains(t, change.Reasons, "its updated_at moved from 2026-01-01T00:00:00Z to 2026-01-02T00:00:00Z since the last apply")
+	}
+	assert.Regexp(t, "pausing or unpausing", blocked[3].Reasons)
+	h.client.now = "2026-01-03T00:00:00Z"
+	h.apply(withForce)
+	assert.False(t, h.plan().HasWork())
 }
 
 func TestNothingIsDriftWhileUpdatedAtHasNotMoved(t *testing.T) {
@@ -86,17 +94,6 @@ func TestNothingIsDriftWhileUpdatedAtHasNotMoved(t *testing.T) {
 	plan := h.plan()
 
 	assert.False(t, plan.HasWork())
-}
-
-func TestAChangedDescriptionIsDrift(t *testing.T) {
-	h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
-	h.apply()
-	id := h.lock.Resources["./environments/e.yml"].ID
-	h.client.objects[id]["description"] = "edited elsewhere"
-
-	plan := h.plan()
-
-	assert.Len(t, plan.Blocked(), 1)
 }
 
 func TestDeploymentVaultIDsResolvePathsAndKeepLiteralIDs(t *testing.T) {

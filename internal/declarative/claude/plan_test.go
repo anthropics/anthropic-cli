@@ -28,7 +28,6 @@ func TestFirstApplyCreatesEverythingInDependencyOrder(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "1", reviewer.Version)
 	assert.NotEmpty(t, reviewer.Hash)
-	assert.NotEmpty(t, reviewer.RemoteHash)
 }
 
 func TestSecondApplyIsANoop(t *testing.T) {
@@ -195,82 +194,6 @@ func TestAFieldTheAPIStartsToReturnOnAnAgentIsNotDrift(t *testing.T) {
 	assert.Empty(t, plan.Blocked())
 }
 
-func TestOnceUpdatedAtHasMovedTheFingerprintDecides(t *testing.T) {
-	for name, tc := range map[string]struct {
-		field   string
-		blocked int
-	}{
-		"with a server-set field":        {field: "status", blocked: 0},
-		"with a field the API has added": {field: "added_by_the_api", blocked: 0},
-		"with a field that can be set":   {field: "description", blocked: 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, map[string]string{
-				"environments/e.yml": "name: e\n",
-				"agents/a.md":        "---\nmodel: m\n---\na\n",
-				"deployments/d.yml":  "agent: ../agents/a.md\nenvironment_id: ../environments/e.yml\n",
-			})
-			h.client.now = "2026-01-01T00:00:00Z"
-			h.apply()
-			deployment := h.client.objects[h.lock.Resources["./deployments/d.yml"].ID]
-			deployment["updated_at"], deployment[tc.field] = "2026-01-02T00:00:00Z", "changed"
-
-			plan := h.plan()
-
-			assert.Len(t, plan.Blocked(), tc.blocked)
-		})
-	}
-}
-
-func TestAFieldTheAPIAddsIsNotDriftForAnEntryWithNoStamp(t *testing.T) {
-	h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
-	h.apply()
-	entry := h.lock.Resources["./environments/e.yml"]
-	require.Empty(t, entry.Stamp)
-	h.client.objects[entry.ID]["added_by_the_api"] = "default"
-
-	plan := h.plan()
-
-	assert.False(t, plan.HasWork())
-}
-
-func TestAFieldTheSchemaLacksCountsOnceAnApplyHasRecordedIt(t *testing.T) {
-	for name, tc := range map[string]struct {
-		value   string
-		blocked int
-	}{
-		"unchanged":        {value: "default", blocked: 0},
-		"edited elsewhere": {value: "from the console", blocked: 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
-			h.apply()
-			environment := h.client.objects[h.lock.Resources["./environments/e.yml"].ID]
-			environment["added_by_the_api"] = "default"
-			require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/e.yml"), []byte("name: e\ndescription: d\n"), 0o644))
-			h.apply()
-			environment["added_by_the_api"] = tc.value
-
-			plan := h.plan()
-
-			assert.Len(t, plan.Blocked(), tc.blocked)
-		})
-	}
-}
-
-func TestAFieldTheSchemaLacksCountsOnceTheFileSetsIt(t *testing.T) {
-	h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
-	h.client.now = "2026-01-01T00:00:00Z"
-	h.apply()
-	environment := h.client.objects[h.lock.Resources["./environments/e.yml"].ID]
-	environment["updated_at"], environment["added_by_the_api"] = "2026-01-02T00:00:00Z", "from the console"
-	require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/e.yml"), []byte("name: e\nadded_by_the_api: from the file\n"), 0o644))
-
-	plan := h.plan()
-
-	assert.Len(t, plan.Blocked(), 1)
-}
-
 func TestAnUpdateRecordsTheUpdatedAtItAnswersWith(t *testing.T) {
 	h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
 	h.client.now = "2026-01-01T00:00:00Z"
@@ -278,33 +201,27 @@ func TestAnUpdateRecordsTheUpdatedAtItAnswersWith(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/e.yml"), []byte("name: e\ndescription: d\n"), 0o644))
 	h.client.now = "2026-01-02T00:00:00Z"
 	h.apply()
-	h.client.objects[h.lock.Resources["./environments/e.yml"].ID]["config"] = map[string]any{"added_by_the_api": "default"}
 
-	plan := h.plan()
-
-	assert.False(t, plan.HasWork())
+	assert.Equal(t, "2026-01-02T00:00:00Z", h.lock.Resources["./environments/e.yml"].Stamp)
 }
 
-func TestAnUnchangedEntryTakesTheServersUpdatedAtWhenTheLockfileIsSaved(t *testing.T) {
-	for name, recorded := range map[string]string{
-		"an older release's entry, which has none": "",
-		"the server has moved it on its own":       "2026-01-01T00:00:00Z",
-	} {
-		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
-			h.client.now = recorded
-			h.apply()
-			environment := h.client.objects[h.lock.Resources["./environments/e.yml"].ID]
-			environment["updated_at"] = "2026-01-02T00:00:00Z"
-			require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/another.yml"), []byte("name: another\n"), 0o644))
-			h.apply()
-			environment["config"] = map[string]any{"added_by_the_api": "default"}
+func TestAnEntryWithNoStampIsCheckedOnceAnApplyHasGivenItOne(t *testing.T) {
+	h := newHarness(t, basicTree())
+	h.client.now = "2026-01-01T00:00:00Z"
+	h.apply()
+	require.False(t, h.plan().LacksStamps())
+	entry := h.lock.Resources["./environments/cloud.yml"]
+	entry.Stamp = ""
+	environment := h.client.objects[entry.ID]
+	environment["updated_at"] = "2026-01-02T00:00:00Z"
 
-			plan := h.plan()
+	plan := h.plan()
+	assert.False(t, plan.HasWork())
+	assert.True(t, plan.LacksStamps())
 
-			assert.False(t, plan.HasWork())
-		})
-	}
+	h.apply()
+	environment["updated_at"] = "2026-01-03T00:00:00Z"
+	assert.Len(t, h.plan().Blocked(), 1)
 }
 
 func TestASkillVersionPublishedElsewhereIsDrift(t *testing.T) {
@@ -332,14 +249,15 @@ func TestAnAgentVersionMintedElsewhereIsDriftThoughTheBodyIsUnchanged(t *testing
 	assert.False(t, h.plan().HasWork())
 }
 
-func TestAnAgentEntryFromBeforeStampsIsNotDriftWhenTheAPIAddsAField(t *testing.T) {
+func TestAnAgentEntryFromBeforeStampsGoesByItsVersion(t *testing.T) {
 	h := newHarness(t, map[string]string{"agents/a.md": "---\nmodel: m\n---\na\n"})
 	h.apply()
 	entry := h.lock.Resources["./agents/a.md"]
 	entry.Stamp = ""
-	h.client.objects[entry.ID]["execution_identity"] = map[string]any{"type": "service_account"}
-
 	assert.False(t, h.plan().HasWork())
+
+	h.client.objects[entry.ID]["version"] = int64(2)
+	assert.Len(t, h.plan().Blocked(), 1)
 }
 
 // A vanished resource can only be replaced, and replacing it mints a new ID
@@ -376,8 +294,6 @@ func TestRespellingAFileIntoWhatTheServerHasIsNotAChange(t *testing.T) {
 	// (as allowed_hosts are lower-cased): the remote reads "SANDBOX" and
 	// always did, so there is no drift to speak of.
 	h.client.objects[entry.ID]["description"] = "SANDBOX"
-	entry.RemoteHash = ""
-	require.NoError(t, h.lock.Save())
 
 	require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/cloud.yml"),
 		[]byte("description: SANDBOX\n"), 0o644))

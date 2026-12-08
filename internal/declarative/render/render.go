@@ -277,6 +277,12 @@ func (r *Renderer) RenderResult(res *core.Result, lockfilePath string, err error
 	r.line(r.paint(dimStyle, "State written to "+DisplayPath(lockfilePath)))
 }
 
+// LockfileUpdated closes a run that had nothing to apply but saved the lockfile.
+func (r *Renderer) LockfileUpdated(lockfilePath string) {
+	r.blank()
+	r.line(r.paint(dimStyle, "Added timestamps to "+DisplayPath(lockfilePath)+" so that edits made elsewhere are noticed. Commit the file."))
+}
+
 // columns is the table layout, sized once from the plan so both phases align.
 type columns struct {
 	name int

@@ -13,11 +13,12 @@ import (
 func BedrockRegistry() *core.Registry {
 	return core.NewRegistry(bedrockSchema{},
 		core.KindSpec{
-			Kind:     KindMemoryStore,
-			IDPrefix: "memstore",
-			Stamp:    updatedAt,
-			Destroy:  byArchiving,
-			Build:    build(prose{field: "description"}),
+			Kind:      KindMemoryStore,
+			IDPrefix:  "memstore",
+			Stamp:     updatedAt,
+			StampName: "updated_at",
+			Destroy:   byArchiving,
+			Build:     build(prose{field: "description"}),
 			Fields: fromAPI("beta.bedrock.memory_stores", with(named, archivable, metadata, core.Fields{
 				// An update refuses null, so only `description: ""` clears it.
 				"description": {Summary: true},
@@ -25,16 +26,15 @@ func BedrockRegistry() *core.Registry {
 			})),
 		},
 		core.KindSpec{
-			Kind:                 KindAgent,
-			IDPrefix:             "agent",
-			VersionField:         "version",
-			VersionIsInt:         true,
-			UpdateNeedsVersion:   true,
-			Stamp:                agentVersion,
-			StampMovesOnlyOnEdit: true,
-			StampName:            "version",
-			Destroy:              byArchiving,
-			Build:                build(prose{field: "system"}),
+			Kind:               KindAgent,
+			IDPrefix:           "agent",
+			VersionField:       "version",
+			VersionIsInt:       true,
+			UpdateNeedsVersion: true,
+			Stamp:              agentVersion,
+			StampName:          "version",
+			Destroy:            byArchiving,
+			Build:              build(prose{field: "system"}),
 			Fields: fromAPI("beta.bedrock.agents", with(named, archivable, metadata, agentFields, core.Fields{
 				"mcp_servers":        {Clearable: true, MatchBy: []string{"name", "gateway_arn"}, Include: true},
 				"skills":             {Clearable: true, MatchBy: []string{"path", "mount_path"}},

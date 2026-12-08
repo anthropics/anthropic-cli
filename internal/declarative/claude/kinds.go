@@ -1,6 +1,6 @@
 // Package claude teaches the core reconciler about the Claude Developer
-// Platform: which resources exist, what their files look like, which fields
-// the server owns, and how to talk to the API.
+// Platform: which resources exist, what their files look like, how their fields
+// behave, and how to talk to the API.
 //
 // Everything Claude-specific in `ant apply` lives here. The core package holds
 // the reconciler itself and does not import this one, so a hand-written fact
@@ -102,12 +102,11 @@ var kindByResource = map[string]core.Kind{
 	"beta.bedrock.agents":        KindAgent,
 }
 
-// fromAPI overwrites Computed, WriteOnly and Ref on every path apischema has
+// fromAPI overwrites WriteOnly and Ref on every path apischema has
 // for the resource.
 func fromAPI(resource string, byHand core.Fields) core.Fields {
 	for _, f := range apischema.Resources[resource].Fields {
 		field := byHand[f.Path]
-		field.Computed = f.InResponse && !f.InCreate
 		field.WriteOnly = f.InCreate && !f.InResponse
 		field.Ref = reference(f)
 		byHand[f.Path] = field
@@ -146,11 +145,10 @@ func Registry() *core.Registry {
 			IDPrefix: "skill",
 			// A skill's content is its files; the server derives name and
 			// description from SKILL.md and mints a version per upload.
-			VersionField:         "latest_version_id",
-			Stamp:                skillVersion,
-			StampMovesOnlyOnEdit: true,
-			StampName:            "latest_version_id",
-			Destroy:              byDeleting,
+			VersionField: "latest_version_id",
+			Stamp:        skillVersion,
+			StampName:    "latest_version_id",
+			Destroy:      byDeleting,
 			Fields: fromAPI("beta.skills", core.Fields{
 				// Skills have no update endpoint and a version upload carries
 				// only files, so a title change cannot be applied at all; and
@@ -161,11 +159,12 @@ func Registry() *core.Registry {
 			}),
 		},
 		core.KindSpec{
-			Kind:     KindEnvironment,
-			IDPrefix: "env",
-			Stamp:    updatedAt,
-			Destroy:  byArchiving,
-			Build:    build(prose{field: "description"}),
+			Kind:      KindEnvironment,
+			IDPrefix:  "env",
+			Stamp:     updatedAt,
+			StampName: "updated_at",
+			Destroy:   byArchiving,
+			Build:     build(prose{field: "description"}),
 			Fields: fromAPI("beta.environments", with(named, archivable, metadata, core.Fields{
 				"description": {Clearable: true},
 			})),
@@ -173,11 +172,12 @@ func Registry() *core.Registry {
 		core.KindSpec{
 			// The store is the container; the memories inside it are the
 			// agent's runtime data and are never read, diffed or removed here.
-			Kind:     KindMemoryStore,
-			IDPrefix: "memstore",
-			Stamp:    updatedAt,
-			Destroy:  byArchiving,
-			Build:    build(prose{field: "description"}),
+			Kind:      KindMemoryStore,
+			IDPrefix:  "memstore",
+			Stamp:     updatedAt,
+			StampName: "updated_at",
+			Destroy:   byArchiving,
+			Build:     build(prose{field: "description"}),
 			Fields: fromAPI("beta.memory_stores", with(named, archivable, metadata, core.Fields{
 				// Rendered into the system prompt of every session the store is
 				// attached to, so it is worth showing in the plan.
@@ -188,38 +188,40 @@ func Registry() *core.Registry {
 			// The vault is the container; the credentials inside it are added by
 			// whoever owns the secrets and are never read or diffed here. Archiving
 			// is the exception to the note on byArchiving: it purges their secrets.
-			Kind:     KindVault,
-			IDPrefix: "vlt",
-			Stamp:    updatedAt,
-			Destroy:  byArchiving,
-			Build:    buildVault,
+			Kind:      KindVault,
+			IDPrefix:  "vlt",
+			Stamp:     updatedAt,
+			StampName: "updated_at",
+			Destroy:   byArchiving,
+			Build:     buildVault,
 			Fields: fromAPI("beta.vaults", with(archivable, metadata, core.Fields{
 				// A vault has no `name`; this is what the API calls it.
 				"display_name": {Summary: true},
 			})),
 		},
 		core.KindSpec{
-			Kind:                 KindAgent,
-			IDPrefix:             "agent",
-			VersionField:         "version",
-			VersionIsInt:         true,
-			UpdateNeedsVersion:   true,
-			Stamp:                agentVersion,
-			StampMovesOnlyOnEdit: true,
-			StampName:            "version",
-			Destroy:              byArchiving,
-			Build:                build(prose{field: "system"}),
+			Kind:               KindAgent,
+			IDPrefix:           "agent",
+			VersionField:       "version",
+			VersionIsInt:       true,
+			UpdateNeedsVersion: true,
+			Stamp:              agentVersion,
+			StampName:          "version",
+			Destroy:            byArchiving,
+			Build:              build(prose{field: "system"}),
 			Fields: fromAPI("beta.agents", with(named, archivable, metadata, agentFields, core.Fields{
 				"mcp_servers": {Clearable: true, MatchBy: []string{"name", "url"}, Include: true},
 				"skills":      {Clearable: true, MatchBy: []string{"skill_id"}},
 			})),
 		},
 		core.KindSpec{
-			Kind:     KindDeployment,
-			IDPrefix: "depl",
-			Stamp:    updatedAt,
-			Destroy:  byArchiving,
-			Build:    build(firstMessage),
+			Kind:      KindDeployment,
+			IDPrefix:  "depl",
+			Stamp:     updatedAt,
+			StampName: "updated_at",
+			StampHint: "pausing or unpausing a deployment also moves its updated_at",
+			Destroy:   byArchiving,
+			Build:     build(firstMessage),
 			Fields: fromAPI("beta.deployments", with(named, archivable, metadata, core.Fields{
 				"description": {Clearable: true},
 				// A mixed list: files and repositories are written as the API
