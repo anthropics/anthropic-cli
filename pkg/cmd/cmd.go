@@ -1400,6 +1400,24 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:claude-tag:bundles:plugins",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesPluginsRetrieve,
+					&betaOrganizationClaudeTagBundlesPluginsUpdate,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:bundles:repositories",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesRepositoriesRetrieve,
+					&betaOrganizationClaudeTagBundlesRepositoriesUpdate,
+				},
+			},
+			{
 				Name:     "beta:organization:claude-tag:bundles:targets",
 				Category: "API RESOURCE",
 				Suggest:  true,

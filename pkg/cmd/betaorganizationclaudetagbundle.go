@@ -14,7 +14,7 @@ import (
 
 var betaOrganizationClaudeTagBundlesRetrieve = cli.Command{
 	Name:    "retrieve",
-	Usage:   "Get one Bundle. What the Bundle grants (connectors, repositories and\ncredentials) is never returned.",
+	Usage:   "Get one Bundle. What the Bundle grants is not returned. Get Bundle Plugins and\nGet Bundle Repositories return its Plugins and repositories.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
