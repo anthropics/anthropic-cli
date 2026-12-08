@@ -49,7 +49,7 @@ var betaOrganizationAnalyticsPluginsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "order-by",
-			Usage:     "Sort field. Restricted to the endpoint's sort column plus its rankable metrics (metrics default to descending; a few metrics rank in date-range mode only, per the endpoint's documented orderable set).",
+			Usage:     "Sort field. Supported on this endpoint: `plugin_name`, `distinct_user_count`, `install_count`, `invocation_count`. An unsupported value returns 400. The default is `plugin_name`. Sending it, or `order` without `order_by`, returns 400 if the request also has `group_by[]` or a filter on `product`, `rbac_group_id`, or `user_id`.",
 			QueryPath: "order_by",
 		},
 		&requestflag.Flag[string]{
