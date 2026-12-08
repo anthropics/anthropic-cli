@@ -747,7 +747,7 @@ func formatJSON(res gjson.Result, opts ShowJSONOpts) ([]byte, error) {
 		return []byte(jsonview.RenderJSON(opts.Title, res) + "\n"), nil
 	case "auto", "json":
 		prettyJSON := pretty.Pretty([]byte(res.Raw))
-		if opts.useColors() {
+		if opts.colors {
 			return pretty.Color(prettyJSON, pretty.TerminalStyle), nil
 		} else {
 			return prettyJSON, nil
@@ -755,7 +755,7 @@ func formatJSON(res gjson.Result, opts ShowJSONOpts) ([]byte, error) {
 	case "jsonl":
 		// @ugly is gjson syntax for "no whitespace", so it fits on one line
 		oneLineJSON := res.Get("@ugly").Raw
-		if opts.useColors() {
+		if opts.colors {
 			bytes := append(pretty.Color([]byte(oneLineJSON), pretty.TerminalStyle), '\n')
 			return bytes, nil
 		} else {
@@ -795,13 +795,8 @@ type ShowJSONOpts struct {
 	isListItem    bool     // whether the result is one of the items of a list or a stream
 	pagerTerminal *os.File // where the pager that Stdout feeds shows the output; nil without a pager
 	stream        bool     // whether the items are events, which a terminal shows as they arrive
-}
-
-func (o ShowJSONOpts) useColors() bool {
-	if o.pagerTerminal != nil {
-		return shouldUseColors(o.pagerTerminal)
-	}
-	return shouldUseColors(o.Stdout)
+	colors        bool     // whether what shows the output gets color; decided once for all the items
+	stdoutColors  bool     // the same for Stdout, which is a pipe when a pager runs
 }
 
 func (o *ShowJSONOpts) setDefaults() {
@@ -810,6 +805,11 @@ func (o *ShowJSONOpts) setDefaults() {
 	}
 	if o.Stdout == nil {
 		o.Stdout = os.Stdout
+	}
+	o.stdoutColors = shouldUseColors(o.Stdout)
+	o.colors = o.stdoutColors
+	if o.pagerTerminal != nil {
+		o.colors = shouldUseColors(o.pagerTerminal)
 	}
 }
 
@@ -949,6 +949,7 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		pagerOpts := opts
 		pagerOpts.Stdout = pager
 		pagerOpts.pagerTerminal = opts.Stdout
+		pagerOpts.setDefaults()
 
 		for itemsToDisplay != 0 && iter.Next() {
 			obj, err := itemJSON(iter.Current())

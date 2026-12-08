@@ -28,7 +28,7 @@ func displayedJSON(res gjson.Result, opts ShowJSONOpts) gjson.Result {
 		}
 	}
 	// Forced color says that piped output is headed for a display, such as `less -R`, and pretty is only for reading.
-	if rendersToTerminal(opts.Stdout) || shouldUseColors(opts.Stdout) || strings.EqualFold(opts.Format, "pretty") {
+	if rendersToTerminal(opts.Stdout) || opts.stdoutColors || strings.EqualFold(opts.Format, "pretty") {
 		return gjson.Parse(termsafe.JSON(res.Raw))
 	}
 	return res
