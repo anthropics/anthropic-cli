@@ -758,6 +758,13 @@ func parseCLIArg[
 			err = yaml.Unmarshal([]byte(value), &yamlValue)
 			if err == nil {
 				parsedValue = yamlValue
+				// YAML cuts unquoted text at " #", joins its lines, and reads a lone comment as null.
+				trimmed := strings.TrimSpace(value)
+				text, isText := any(yamlValue).(string)
+				changed := isText && trimmed != "" && text != trimmed && !strings.ContainsAny(trimmed[:1], "\"'|>!&")
+				if changed || (any(yamlValue) == nil && strings.HasPrefix(trimmed, "#")) {
+					parsedValue = value
+				}
 			} else if allowAsLiteralString(value) {
 				parsedValue = value
 			} else {
