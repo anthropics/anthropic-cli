@@ -148,7 +148,7 @@ var betaOrganizationTelemetryDestinationsUpdate = requestflag.WithInnerFlags(cli
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "workspaces",
-			Usage:    "The new workspace scope, in the same form as on create. The field can't be `null`.\n\nThe API refuses an update that changes the type or sends `workspace_ids` while the destination's list has more than 750 workspaces. Remove workspaces one at a time until 750 or fewer remain, then send the update again.",
+			Usage:    "The new workspace scope, in the same form as on create. The field can't be `null`.\n\nThe API refuses an update that changes the type or sends `workspace_ids` while the destination's list has more than 750 workspaces.",
 			BodyPath: "workspaces",
 		},
 		&requestflag.Flag[[]string]{

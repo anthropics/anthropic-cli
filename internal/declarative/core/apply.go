@@ -248,12 +248,9 @@ func (a *Applier) record(change *Change, id, version, hash string, obj map[strin
 		entry.Subpath = change.Source.Pin.Subpath
 	}
 	// A payload write answers with a version rather than the resource, so
-	// fingerprinting it would cost another round trip — and a payload-backed
+	// reading its Stamp would cost another round trip — and a payload-backed
 	// kind has a version to compare instead.
 	if change.payload == nil && obj != nil {
-		if h, err := hashBody(normalizeRemote(change.spec, obj)); err == nil {
-			entry.RemoteHash = h
-		}
 		entry.Stamp = change.spec.stamp(obj)
 	}
 	a.Lock.Resources[change.Key] = entry

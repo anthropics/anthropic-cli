@@ -740,14 +740,33 @@ func TestFormatsFollowTheColorDecision(t *testing.T) {
 				}
 				setLipGlossColorProfile()
 				require.NoError(t, parseColorFlags(t, test.args...))
+				opts := ShowJSONOpts{Format: format, Stdout: os.Stdout}
+				opts.setDefaults()
 
-				formatted, err := formatJSON(res, ShowJSONOpts{Format: format, Stdout: os.Stdout})
+				formatted, err := formatJSON(res, opts)
 
 				require.NoError(t, err)
 				assert.Equal(t, test.wantColor, strings.Contains(string(formatted), "\x1b["))
 			})
 		}
 	}
+}
+
+func TestColorIsNotDecidedForEachItem(t *testing.T) {
+	setColorEnv(t, map[string]string{"FORCE_COLOR": "1"})
+	iter := &watchedIterator[int]{sliceIterator: sliceIterator[int]{items: make([]int, 3)}}
+	// Color is decided again after the first item, where the output starts to stream.
+	iter.beforeNext = func() {
+		if iter.index == 2 {
+			t.Setenv("FORCE_COLOR", "0")
+		}
+	}
+
+	got := captureShowJSONIterator(t, iter, "jsonl", "", -1)
+
+	lines := strings.Split(strings.TrimSpace(got), "\n")
+	require.Len(t, lines, 3)
+	assert.Contains(t, lines[2], "\x1b[")
 }
 
 func TestPagedItemsFollowTheColorDecision(t *testing.T) {

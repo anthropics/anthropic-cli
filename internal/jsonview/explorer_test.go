@@ -131,9 +131,10 @@ func TestLoadMoreData_FindsCellsOfEscapedKeys(t *testing.T) {
 		json.RawMessage(termsafe.JSON(`{"id": 2, "na` + jsonOSC52 + `me": "second` + jsonCSI + `"}`)),
 	}}
 
-	msg := view.loadMoreData(false)()
+	viewer := &JSONViewer{stack: []JSONView{view}, root: "test", help: help.New()}
 
-	require.Nil(t, msg)
+	viewer.Update(view.loadMoreData()())
+
 	require.Equal(t, table.Row{"2", `second\x1b[31m`}, view.table.Rows()[1])
 }
 
@@ -144,10 +145,33 @@ func TestLoadMoreData_KeepsRawJSONAsSent(t *testing.T) {
 	require.NoError(t, err)
 	view.iterator = &sliceIterator{items: []any{rawJSONItem{raw: `"a&b"`}}}
 
-	msg := view.loadMoreData(true)()
+	viewer := &JSONViewer{stack: []JSONView{view}, root: "test", rawMode: true, help: help.New()}
 
-	require.Nil(t, msg)
+	viewer.Update(view.loadMoreData()())
+
 	require.Equal(t, table.Row{`"a&b"`}, view.table.Rows()[1])
+}
+
+func TestToggleRaw_KeepsLoadedRows(t *testing.T) {
+	t.Parallel()
+
+	view, err := newTableView("", safeJSON(`[{"id": 1, "name": "one"}]`), false)
+	require.NoError(t, err)
+	view.iterator = &sliceIterator{items: []any{
+		json.RawMessage(`{"id": 2, "name": "two"}`),
+		json.RawMessage(`{"id": 3, "name": "three"}`),
+	}}
+	viewer := &JSONViewer{stack: []JSONView{view}, root: "test", help: help.New()}
+	viewer.Update(tea.WindowSizeMsg{Width: 80, Height: 20})
+	_, load := viewer.Update(tea.KeyMsg{Type: tea.KeyDown})
+	viewer.Update(load())
+	_, load = viewer.Update(tea.KeyMsg{Type: tea.KeyDown})
+
+	viewer.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	viewer.Update(load())
+
+	require.Contains(t, viewer.View(), `"two"`)
+	require.Contains(t, viewer.View(), `"three"`)
 }
 
 func TestNewTableView_KeepsCellsOnOneLine(t *testing.T) {

@@ -14,7 +14,7 @@ func TestBetaOrganizationAnalyticsArtifactsList(t *testing.T) {
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:analytics:artifacts", "list",
 			"--max-items", "10",
-			"--date", "'2019-12-27'",
+			"--date", "'2026-09-01'",
 			"--filter", "string",
 			"--group-by", "product",
 			"--limit", "1",

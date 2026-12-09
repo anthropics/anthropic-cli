@@ -17,8 +17,8 @@
 # tag and digest together. The Go image is the one dispatcher/Dockerfile
 # pins; bump the two together.
 ARG BASE_IMAGE=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
-ARG GO_IMAGE=golang:1.26.10@sha256:3745f1aa11822297b79113f5e84ce2bffeb039734571c39855809cfe9e5d7be6
-ARG ANT_VERSION=2.5.0
+ARG GO_IMAGE=golang:1.26.11@sha256:4165ee6bf3b7811fd7b40373290405c83d0167dcb87ee5f29c427cdcef45ff8f
+ARG ANT_VERSION=2.16.0
 
 FROM ${BASE_IMAGE} AS packages
 
@@ -52,8 +52,8 @@ FROM packages AS ant
 # a retried download installs the same file a first-try one would.
 ARG TARGETARCH
 ARG ANT_VERSION
-ARG ANT_SHA256_AMD64=2fd19dc5d15f77e37451703e5c9b9501915060fd704044255af1c45b3c2df97c
-ARG ANT_SHA256_ARM64=7bbd5964f97f63485a28b80e826be1ded609913504dab3d95bb8c15da7fea979
+ARG ANT_SHA256_AMD64=a7b519a6039dc4d2a58db2525f4f7e8d0077ead1c5edab7387856ce9f3ff7cd6
+ARG ANT_SHA256_ARM64=bfba02b1eee1fd48ac0de81d13aef233bf9561a5e276090363497940c7e3fb2e
 ARG ANT_DOWNLOAD_BASE=https://github.com/anthropics/anthropic-cli/releases/download
 RUN set -e; \
     case "$TARGETARCH" in \

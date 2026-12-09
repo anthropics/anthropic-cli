@@ -4,7 +4,7 @@
 //
 // It knows nothing about any particular API beyond its general shape: JSON
 // bodies, tagged string IDs, optional versions. Everything domain-specific —
-// what kinds exist, which fields the server owns, what the files and lockfile
+// what kinds exist, how their fields behave, what the files and lockfile
 // are called, how to talk to it — arrives through a Registry and a Client. The
 // sibling claude package is the implementation for the Claude Developer Platform.
 //

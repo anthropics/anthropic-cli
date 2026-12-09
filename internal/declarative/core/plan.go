@@ -119,6 +119,14 @@ func (p *Plan) HasWork() bool {
 	return c+u+d > 0
 }
 
+// LacksStamps reports whether applying the plan would give an entry its first
+// Stamp.
+func (p *Plan) LacksStamps() bool {
+	return slices.ContainsFunc(p.Changes, func(c *Change) bool {
+		return c.Entry != nil && c.Entry.lockedStamp() == "" && c.spec.stamp(c.Remote) != ""
+	})
+}
+
 // Change returns the planned change for a resource key, or false when the
 // plan has none.
 func (p *Plan) Change(key string) (*Change, bool) {
@@ -374,37 +382,19 @@ func (p *Planner) planRecreate(change *Change, why string) *Change {
 	return change
 }
 
-// detectDrift compares the server's copy against what we recorded at the end of
-// the last apply. While a kind's Stamp matches the recorded one nothing has
-// changed. A moved Stamp is a change for a kind whose Stamp moves only on
-// edits; otherwise the recorded hash of the normalized object decides.
+// detectDrift reports a resource whose Stamp has moved since the last apply. An
+// entry written before Stamps were recorded has nothing to compare.
 func detectDrift(change *Change) {
-	entry, remote := change.Entry, change.Remote
-	if s, locked := change.spec.stamp(remote), entry.lockedStamp(); s != "" && locked != "" {
-		if s == locked {
-			return
-		}
-		if change.spec.StampMovesOnlyOnEdit {
-			change.Drift = true
-			change.Reasons = append(change.Reasons,
-				fmt.Sprintf("its %s moved from %s to %s since the last apply", change.spec.StampName, locked, s))
-			return
-		}
-	}
-	if entry.RemoteHash == "" {
-		// Nothing to compare against — the last apply could not fingerprint
-		// this object. No signal is better than a false one.
+	current, locked := change.spec.stamp(change.Remote), change.Entry.lockedStamp()
+	if current == "" || locked == "" || current == locked {
 		return
 	}
-	current := normalizeRemote(change.spec, remote)
-	// The API may have started returning a key since the entry was recorded.
-	for _, body := range []map[string]any{current, withoutUnknownKeys(change.spec, change.Desired, current)} {
-		if h, err := hashBody(body); err != nil || h == entry.RemoteHash {
-			return
-		}
-	}
 	change.Drift = true
-	change.Reasons = append(change.Reasons, "the server's copy no longer matches what the last apply left behind")
+	change.Reasons = append(change.Reasons,
+		fmt.Sprintf("its %s moved from %s to %s since the last apply", change.spec.StampName, locked, current))
+	if hint := change.spec.StampHint; hint != "" {
+		change.Reasons = append(change.Reasons, hint)
+	}
 }
 
 // targetAfter predicts what a resource will look like once its change is

@@ -42,6 +42,11 @@ var betaDeploymentsCreate = requestflag.WithInnerFlags(cli.Command{
 			BodyPath: "name",
 		},
 		&requestflag.Flag[map[string]any]{
+			Name:     "async-tools",
+			Usage:    "Whether the agent can keep working and respond to messages while its tool calls run. Applies to each session created from this deployment. With `enabled`, the request gets a 400 if a model that the agent can use does not support async tools. Defaults to `{\"type\": \"disabled\"}`.",
+			BodyPath: "async_tools",
+		},
+		&requestflag.Flag[map[string]any]{
 			Name:     "budget",
 			Usage:    "Enforced spend ceiling stamped onto each session created from this deployment, copied at session-creation time. Omit to leave sessions uncapped. The deployment agent's model must have a public list price, or the request is rejected; a multiagent roster is re-validated in full when each fire copies the cap, which fails closed the same way.",
 			BodyPath: "budget",
@@ -126,6 +131,13 @@ var betaDeploymentsCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "initial-event.rubric",
 			Usage:      "How to grade the outcome. Text or file reference.",
 			InnerField: "rubric",
+		},
+	},
+	"async-tools": {
+		&requestflag.InnerFlag[string]{
+			Name:       "async-tools.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
 		},
 	},
 	"budget": {
@@ -250,6 +262,11 @@ var betaDeploymentsUpdate = requestflag.WithInnerFlags(cli.Command{
 			BodyPath: "agent",
 		},
 		&requestflag.Flag[map[string]any]{
+			Name:     "async-tools",
+			Usage:    "Whether the agent in future sessions can keep working and respond to messages while its tool calls run. With `enabled`, the request gets a 400 if a model that the agent can use does not support async tools. Omit to preserve; cannot be null. Applies from the next run.",
+			BodyPath: "async_tools",
+		},
+		&requestflag.Flag[map[string]any]{
 			Name:     "budget",
 			Usage:    "Spend ceiling for future sessions. Full replacement. Omit to preserve; send null to clear (sessions created afterwards are uncapped). The deployment agent's model must have a public list price, or the request is rejected; a multiagent roster is re-validated in full when each fire copies the cap, which fails closed the same way.",
 			BodyPath: "budget",
@@ -325,6 +342,13 @@ var betaDeploymentsUpdate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "agent.version",
 			Usage:      "The specific `agent` version to use. Omit to use the latest version. Must be at least 1 if specified.",
 			InnerField: "version",
+		},
+	},
+	"async-tools": {
+		&requestflag.InnerFlag[string]{
+			Name:       "async-tools.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
 		},
 	},
 	"budget": {

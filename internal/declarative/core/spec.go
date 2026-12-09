@@ -26,8 +26,7 @@ type KindSpec struct {
 
 	// VersionField is the response field holding the resource's version, if it
 	// has one, which references pin and updates echo back. Empty means the
-	// kind is unversioned. Drift is detected from Stamp and a fingerprint of the
-	// object, for versioned and unversioned kinds alike.
+	// kind is unversioned.
 	VersionField string
 	// VersionIsInt renders the version as a number rather than a string when
 	// it is sent back to the API.
@@ -38,17 +37,14 @@ type KindSpec struct {
 	UpdateNeedsVersion bool
 
 	// Stamp returns what the server says about when the resource last
-	// changed. While it equals the value recorded at the last apply, nobody
-	// has changed the resource. Unless StampMovesOnlyOnEdit is set, a moved
-	// stamp proves nothing, since the server can move it on its own, so the
-	// fingerprint then decides. Nil means the kind has none.
+	// changed. The resource has drifted if this differs from the value recorded
+	// at the last apply. Nil means the kind has none, and never drifts.
 	Stamp func(remote map[string]any) string
-	// StampMovesOnlyOnEdit means the server moves the Stamp only when someone
-	// edits the resource, as with a version, so a moved Stamp is itself a change.
-	StampMovesOnlyOnEdit bool
 	// StampName is the name of the Stamp's field, such as "version", for the
-	// message that reports a moved Stamp. Set it with StampMovesOnlyOnEdit.
+	// message that reports a moved Stamp.
 	StampName string
+	// StampHint, if set, follows that message.
+	StampHint string
 
 	// Destroy is what removal actually does, for plan output: most APIs
 	// offer archive, delete, or only one of the two.
@@ -58,8 +54,6 @@ type KindSpec struct {
 	// dotted path into the body. Everything the reconciler needs to know about
 	// a field lives in its entry rather than being spread across parallel
 	// lists, so one line says everything about a field such as `description`.
-	// A new top-level response key with no entry is not drift unless the file
-	// sets it.
 	Fields Fields
 
 	// Build turns a parsed file into a request body. Required for every kind a
@@ -69,7 +63,6 @@ type KindSpec struct {
 	Build func(c *Candidate) (map[string]any, error)
 
 	// Derived from Fields by NewRegistry.
-	computed      []string
 	writeOnly     []string
 	immutable     []string
 	clearable     []string
@@ -87,10 +80,6 @@ type KindSpec struct {
 // attribute. The zero value is an ordinary field: sent as written, compared as
 // written, preserved when omitted.
 type Field struct {
-	// Computed marks a value the server owns and the config does not set —
-	// timestamps, IDs, status. It is stripped before comparing, so a missing
-	// Computed marking shows up as drift that never clears.
-	Computed bool
 	// WriteOnly marks a value the server never returns. It cannot be compared,
 	// and it must never be printed. A "[]" segment in the path means "every
 	// element of this array".

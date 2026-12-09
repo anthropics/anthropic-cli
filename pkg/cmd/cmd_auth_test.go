@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1100,9 +1101,12 @@ func TestAuthLoginWritesSpecFiles(t *testing.T) {
 		AccessToken: "sk-ant-oat01-E2E", RefreshToken: "rt-E2E",
 		ExpiresIn: 600, Scope: "user:inference",
 		Organization: tokenOrganization{UUID: "org-E2E", Name: "E2E Org"},
-		Account:      tokenAccount{EmailAddress: "e2e@example.com"},
+		Account:      tokenAccount{UUID: "account-E2E", EmailAddress: "e2e@example.com"},
 		Workspace:    tokenWorkspace{ID: "wrkspc_test", Name: "Test Workspace"},
 	})
+
+	require.NoError(t, os.MkdirAll(config.CredentialsDir(dir), 0o700))
+	require.NoError(t, os.WriteFile(config.ProfileCredentialsPath(dir, "e2e"), []byte(`{"created_by":"other-tool"}`), 0o600))
 
 	u := driveLogin(t, tokenSrv.URL, "--profile", "e2e", "--scope", "user:profile",
 		"--client-id", "test-client")
@@ -1136,6 +1140,8 @@ func TestAuthLoginWritesSpecFiles(t *testing.T) {
 	assert.Equal(t, "org-E2E", creds["organization_uuid"])
 	assert.Equal(t, "E2E Org", creds["organization_name"])
 	assert.Equal(t, "e2e@example.com", creds["account_email"])
+	assert.Equal(t, "account-E2E", creds["account_uuid"])
+	assert.NotContains(t, creds, "created_by", "a new login must drop the previous login's fields")
 	// Workspace fields persisted from token response in tagged form.
 	assert.Equal(t, "wrkspc_test", creds["workspace_id"])
 	assert.True(t, strings.HasPrefix(creds["workspace_id"].(string), "wrkspc_"),
@@ -1681,6 +1687,59 @@ func TestAuthPrintCredentials_RefreshesExpired(t *testing.T) {
 	assert.Equal(t, "sk-ant-oat01-REFRESHED", disk["access_token"])
 	assert.Equal(t, "rt-NEW", disk["refresh_token"])
 	assert.Equal(t, "org-KEEP", disk["organization_uuid"])
+}
+
+func TestAuthPrintCredentials_RefreshLoginDetails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(tokenResponse{
+			AccessToken: "tok-NEW", ExpiresIn: 600,
+			Organization: tokenOrganization{UUID: "org-NEW", Name: "New Org"},
+			Account:      tokenAccount{UUID: "account-NEW", EmailAddress: "new@example.com"},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	saved := map[string]any{
+		"organization_uuid": "org-OLD", "organization_name": "Old Org",
+		"account_uuid": "account-OLD", "account_email": "old@example.com",
+		"created_by": "other-tool",
+	}
+	for name, tc := range map[string]struct{ saved, want map[string]any }{
+		"keeps saved details": {saved: saved, want: saved},
+		"fills in missing details": {want: map[string]any{
+			"organization_uuid": "org-NEW", "organization_name": "New Org",
+			"account_uuid": "account-NEW", "account_email": "new@example.com",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("ANTHROPIC_CONFIG_DIR", dir)
+			clearEnv(t, "ANTHROPIC_PROFILE")
+			require.NoError(t, config.SaveProfile(dir, "default", &config.Config{
+				AuthenticationInfo: &config.AuthenticationInfo{
+					Type: config.AuthenticationTypeUserOAuth, UserOAuth: &config.UserOAuth{ClientID: "cli-client"},
+				},
+				BaseURL: srv.URL,
+			}))
+			file := map[string]any{"access_token": "tok-OLD", "refresh_token": "rt-OLD", "expires_at": 1}
+			maps.Copy(file, tc.saved)
+			data, err := json.Marshal(file)
+			require.NoError(t, err)
+			credsPath := config.ProfileCredentialsPath(dir, "default")
+			require.NoError(t, os.MkdirAll(config.CredentialsDir(dir), 0o700))
+			require.NoError(t, os.WriteFile(credsPath, data, 0o600))
+
+			out, err := runPrintCredentials(t)
+			require.NoError(t, err)
+
+			var disk, printed map[string]any
+			require.NoError(t, json.Unmarshal(mustRead(t, credsPath), &disk))
+			assert.Equal(t, "tok-NEW", disk["access_token"])
+			assert.Subset(t, disk, tc.want)
+			require.NoError(t, json.Unmarshal([]byte(out), &printed))
+			assert.Equal(t, disk, printed)
+		})
+	}
 }
 
 func TestAuthPrintCredentials_RefreshFailureWarnsAndPrintsStale(t *testing.T) {

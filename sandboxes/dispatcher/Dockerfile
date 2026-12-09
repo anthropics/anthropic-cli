@@ -5,7 +5,7 @@
 #   docker buildx build -f dispatcher/Dockerfile -t cma-dispatcher:dev --load .
 #
 # Both bases are pinned by digest; bump each tag and digest together.
-ARG GO_IMAGE=golang:1.26.10@sha256:3745f1aa11822297b79113f5e84ce2bffeb039734571c39855809cfe9e5d7be6
+ARG GO_IMAGE=golang:1.26.11@sha256:4165ee6bf3b7811fd7b40373290405c83d0167dcb87ee5f29c427cdcef45ff8f
 ARG BASE_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 # The image the trust-store stage runs its step in: the Alpine image
 # image/Dockerfile builds on. Bump the two together.

@@ -27,16 +27,13 @@ func TestABedrockAgentRefersToAnotherByPath(t *testing.T) {
 	}, lead["multiagent"])
 }
 
-func TestWhatBedrockSetsOnAMemoryStoreIsNotDrift(t *testing.T) {
+func TestABedrockMemoryStoresMovedUpdatedAtIsDrift(t *testing.T) {
 	h := newHarnessOn(t, BedrockRegistry(), map[string]string{"memory_stores/m.yml": "name: m\n"})
+	h.client.now = "2026-01-01T00:00:00Z"
 	h.apply()
-	store := h.client.objects[h.lock.Resources["./memory_stores/m.yml"].ID]
-	store["updated_at"] = "2026-01-01T00:00:00Z"
-	store["resource_arn"] = "arn:aws:bedrock:us-east-1:000000000000:memory-store/example"
+	h.client.objects[h.lock.Resources["./memory_stores/m.yml"].ID]["updated_at"] = "2026-01-02T00:00:00Z"
 
-	plan := h.plan()
-
-	assert.False(t, plan.HasWork())
+	assert.Len(t, h.plan().Blocked(), 1)
 }
 
 const (

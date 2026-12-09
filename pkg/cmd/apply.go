@@ -44,7 +44,7 @@ With no paths, apply reconciles everything already tracked in the lockfile.
 Naming a path adds it to the lockfile and reconciles it, along with everything
 it references. A directory is walked for resources; a glob is expanded.
 
-Nothing is changed until you approve the plan.`,
+No resource is changed until you approve the plan.`,
 	Suggest: true,
 	Flags: []cli.Flag{
 		&cli.BoolFlag{
@@ -84,8 +84,9 @@ Nothing is changed until you approve the plan.`,
 // handleApply is the whole of `ant apply`. It loads the lockfile, confirms the
 // credentials reach the place that lockfile records, loads the named and
 // tracked sources, and plans. Once planned, the plan is always shown. A dry
-// run, a blocked plan, a plan with no work or a declined prompt stops there;
-// anything else is applied and the lockfile updated as it goes.
+// run, a blocked plan or a declined prompt stops there. A plan with no work
+// changes nothing on the server, and saves the lockfile only if an entry has
+// no stamp yet. Anything else is applied and the lockfile updated as it goes.
 func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 	// Errors can name files and lockfile entries from the repository, so
 	// escape them before they are printed.
@@ -225,6 +226,22 @@ func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
 		return fmt.Errorf("refusing to apply")
 	}
 	if !plan.HasWork() {
+		if !plan.LacksStamps() {
+			return nil
+		}
+		// Nobody approved this save, and a recorded origin is never filled in
+		// later: one naming only the host would switch off the organization
+		// and workspace check for good.
+		if lock.Origin == &origin && origin.OrganizationID == "" && origin.WorkspaceID == "" {
+			lock.Origin = nil
+		}
+		// Nothing changes on the server, so there is nothing to confirm.
+		if _, err := (&core.Applier{Client: client, Lock: lock}).Apply(ctx, plan); err != nil {
+			// A read-only checkout with nothing to apply is still up to date.
+			fmt.Fprintln(os.Stderr, "warning: could not save timestamps, so edits made elsewhere won't be noticed:", applyError{err})
+			return nil
+		}
+		renderer.LockfileUpdated(lock.Path)
 		return nil
 	}
 

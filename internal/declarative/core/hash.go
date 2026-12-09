@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"strconv"
 )
@@ -78,68 +77,4 @@ func hashBody(body map[string]any) (string, error) {
 		return "", err
 	}
 	return digest(data), nil
-}
-
-// normalizeRemote strips server-owned fields and empty values so the remote
-// fingerprint is stable across reads.
-func normalizeRemote(spec KindSpec, remote map[string]any) map[string]any {
-	out := deepCopyMap(remote)
-	for _, path := range spec.computed {
-		deletePath(out, path)
-	}
-	for _, path := range spec.writeOnly {
-		deleteWildcardPath(out, path)
-	}
-	return dropEmpty(out)
-}
-
-func withoutUnknownKeys(spec KindSpec, desired, remote map[string]any) map[string]any {
-	out := maps.Clone(remote)
-	maps.DeleteFunc(out, func(key string, _ any) bool {
-		_, known := spec.Fields[key]
-		_, declared := desired[key]
-		return !known && !declared
-	})
-	return out
-}
-
-// dropEmpty drops nulls, empty strings, and empty maps and lists, recursing
-// into nested maps (including maps inside lists). The API renders "unset" as
-// null in some places and as an empty array in others; treating them alike
-// keeps a fingerprint from flapping.
-func dropEmpty(m map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range m {
-		switch t := v.(type) {
-		case nil:
-			continue
-		case map[string]any:
-			nested := dropEmpty(t)
-			if len(nested) == 0 {
-				continue
-			}
-			out[k] = nested
-		case []any:
-			if len(t) == 0 {
-				continue
-			}
-			items := make([]any, 0, len(t))
-			for _, item := range t {
-				if nested, ok := item.(map[string]any); ok {
-					items = append(items, dropEmpty(nested))
-					continue
-				}
-				items = append(items, item)
-			}
-			out[k] = items
-		case string:
-			if t == "" {
-				continue
-			}
-			out[k] = t
-		default:
-			out[k] = v
-		}
-	}
-	return out
 }

@@ -31,11 +31,7 @@ type LockEntry struct {
 	// Hash fingerprints the desired state we last sent. A mismatch means the
 	// local files changed.
 	Hash string `json:"hash"`
-	// RemoteHash fingerprints the normalized remote object as it looked right
-	// after that apply. It is compared when the kind has no Stamp, or when
-	// the Stamp has moved on a kind whose Stamp can move without an edit. For
-	// agents and skills a moved Stamp is a change on its own and this is not
-	// compared.
+	// RemoteHash is written and read only by older releases.
 	RemoteHash string `json:"remote_hash,omitempty"`
 	// Stamp is the kind's Stamp of the server's copy, as last seen. While the
 	// server reports the same value, nobody has changed it.
@@ -53,7 +49,7 @@ type LockEntry struct {
 
 // lockedStamp is the recorded Stamp, else the recorded version: the same value
 // for agents and skills, whose entries lack a Stamp if written before stamps
-// existed or by a skill upload. Unversioned kinds get "", so the hash decides.
+// existed or by a skill upload. Unversioned kinds get "".
 func (e *LockEntry) lockedStamp() string {
 	if e.Stamp != "" {
 		return e.Stamp

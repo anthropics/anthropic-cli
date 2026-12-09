@@ -444,6 +444,81 @@ func TestApplyWithAPipedCredentialIsOffBedrock(t *testing.T) {
 	}
 }
 
+// environmentEntry is a lockfile for a tree whose environments/e.yml is
+// "name: e". extra is appended to the entry after remote_hash, such as a stamp.
+func environmentEntry(extra string) string {
+	return `{
+  "version": 1,
+  "resources": {
+    "./environments/e.yml": {
+      "kind": "environment",
+      "id": "env_1",
+      "hash": "e85c3ffef78f159693819b2818859cf1",
+      "remote_hash": "e85c3ffef78f159693819b2818859cf1"` + extra + `
+    }
+  }
+}
+`
+}
+
+func TestApplyWithNothingToSendSavesTheLockfileOnlyWhenAnEntryHasNoStamp(t *testing.T) {
+	const stamp = `"stamp": "2026-01-01T00:00:00Z"`
+	for name, tc := range map[string]struct {
+		lockfile     string
+		flag         string
+		organization string
+		saved        bool
+		stamped      bool
+		origin       bool
+	}{
+		"an entry with no stamp gets one":                    {lockfile: environmentEntry(""), flag: "--yes", saved: true, stamped: true},
+		"a dry run leaves it without one":                    {lockfile: environmentEntry(""), flag: "--dry-run", saved: false, stamped: false},
+		"an entry with the stamp is left alone":              {lockfile: environmentEntry(",\n      " + stamp), flag: "--yes", saved: false, stamped: true},
+		"an origin is saved if the server names whose it is": {lockfile: environmentEntry(""), flag: "--yes", organization: "org-a", saved: true, stamped: true, origin: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method, r.URL.Path)
+				if tc.organization != "" {
+					w.Header().Set("Anthropic-Organization-Id", tc.organization)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"id": "env_1", "type": "environment", "name": "e", "updated_at": "2026-01-01T00:00:00Z"}`)
+			}))
+			defer api.Close()
+			setUserCacheDir(t)
+			t.Setenv("ANTHROPIC_CONFIG_DIR", t.TempDir())
+			t.Setenv("ANTHROPIC_API_KEY", "k")
+			tree := t.TempDir()
+			lockPath := filepath.Join(tree, claude.Registry().LockfileName())
+			acctest.WriteTree(t, tree, map[string]string{
+				"environments/e.yml":             "name: e\n",
+				claude.Registry().LockfileName(): tc.lockfile,
+			})
+			cmd := &cli.Command{
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "base-url"}, &cli.StringFlag{Name: "lock-file"},
+					&cli.BoolFlag{Name: "yes"}, &cli.BoolFlag{Name: "dry-run"},
+				},
+				Action: handleApply,
+			}
+
+			out, err := captureStdout(t, func() error {
+				return cmd.Run(context.Background(), []string{"apply", "--base-url", api.URL, "--lock-file", lockPath, tc.flag})
+			})
+
+			require.NoError(t, err)
+			after, err := os.ReadFile(lockPath)
+			require.NoError(t, err)
+			assert.Contains(t, out, "Everything is up to date.")
+			assert.Equal(t, tc.saved, strings.Contains(out, "Added timestamps"), out)
+			assert.Equal(t, tc.saved, string(after) != tc.lockfile, string(after))
+			assert.Equal(t, tc.stamped, strings.Contains(string(after), stamp), string(after))
+			assert.Equal(t, tc.origin, strings.Contains(string(after), `"origin"`), string(after))
+		})
+	}
+}
+
 func setUserCacheDir(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()

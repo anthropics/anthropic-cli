@@ -49,7 +49,6 @@ func NewRegistry(schema Schema, specs ...KindSpec) *Registry {
 	for _, s := range specs {
 		// Flatten the field map once, so the reconciler's hot paths stay simple
 		// lists rather than re-scanning the field map on every comparison.
-		s.computed = s.Fields.paths(func(f Field) bool { return f.Computed })
 		s.writeOnly = s.Fields.paths(func(f Field) bool { return f.WriteOnly })
 		s.immutable = s.Fields.paths(func(f Field) bool { return f.Immutable })
 		s.clearable = s.Fields.paths(func(f Field) bool { return f.Clearable })
