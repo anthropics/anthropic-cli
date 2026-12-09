@@ -212,6 +212,11 @@ var betaAgentsCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:      "Unique name for the tool. 1-128 characters; letters, digits, underscores, and hyphens.",
 			InnerField: "name",
 		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "tool.permission-policy",
+			Usage:      "Permission policy for this tool, evaluated by the server for each call. The decision is in `evaluated_permission` on the call's `agent.custom_tool_use` event. On allow the client runs the tool and sends `user.custom_tool_result`. On ask the client first answers with `user.tool_confirmation` naming the event id and, if it allowed the call, runs the tool and sends `user.custom_tool_result` for the same id. On deny the client does not run the tool: the server closes the call with an error result itself, any result the client sends for that id has no effect, and the agent continues. Defaults to always_allow.",
+			InnerField: "permission_policy",
+		},
 	},
 })
 
@@ -458,6 +463,11 @@ var betaAgentsUpdate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "tool.name",
 			Usage:      "Unique name for the tool. 1-128 characters; letters, digits, underscores, and hyphens.",
 			InnerField: "name",
+		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "tool.permission-policy",
+			Usage:      "Permission policy for this tool, evaluated by the server for each call. The decision is in `evaluated_permission` on the call's `agent.custom_tool_use` event. On allow the client runs the tool and sends `user.custom_tool_result`. On ask the client first answers with `user.tool_confirmation` naming the event id and, if it allowed the call, runs the tool and sends `user.custom_tool_result` for the same id. On deny the client does not run the tool: the server closes the call with an error result itself, any result the client sends for that id has no effect, and the agent continues. Defaults to always_allow.",
+			InnerField: "permission_policy",
 		},
 	},
 })

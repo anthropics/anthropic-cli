@@ -18,6 +18,7 @@ func TestBetaDeploymentsCreate(t *testing.T) {
 			"--environment-id", "env_011CZkZ9X2dpNyB7HsEFoRfW",
 			"--initial-event", "{content: [{text: Compile yesterday's orders into report.md., type: text}], type: user.message}",
 			"--name", "Daily order report",
+			"--async-tools", "{type: enabled}",
 			"--budget", "{max_list_cost: {amount: '2500', currency: USD}, type: limit}",
 			"--description", "description",
 			"--metadata", "{foo: string}",
@@ -42,6 +43,7 @@ func TestBetaDeploymentsCreate(t *testing.T) {
 			"--environment-id", "env_011CZkZ9X2dpNyB7HsEFoRfW",
 			"--initial-event", "{content: [{text: Compile yesterday's orders into report.md., type: text}], type: user.message}",
 			"--name", "Daily order report",
+			"--async-tools", "{type: enabled}",
 			"--budget.max-list-cost", "{amount: '2500', currency: USD}",
 			"--budget.type", "limit",
 			"--description", "description",
@@ -70,6 +72,8 @@ func TestBetaDeploymentsCreate(t *testing.T) {
 			"        type: text\n" +
 			"    type: user.message\n" +
 			"name: Daily order report\n" +
+			"async_tools:\n" +
+			"  type: enabled\n" +
 			"budget:\n" +
 			"  max_list_cost:\n" +
 			"    amount: '2500'\n" +
@@ -121,6 +125,7 @@ func TestBetaDeploymentsUpdate(t *testing.T) {
 			"beta:deployments", "update",
 			"--deployment-id", "depl_011CZkZcDH3vPqd7xnEfwTai",
 			"--agent", "string",
+			"--async-tools", "{type: enabled}",
 			"--budget", "{max_list_cost: {amount: '2500', currency: USD}, type: limit}",
 			"--description", "description",
 			"--environment-id", "environment_id",
@@ -146,6 +151,7 @@ func TestBetaDeploymentsUpdate(t *testing.T) {
 			"beta:deployments", "update",
 			"--deployment-id", "depl_011CZkZcDH3vPqd7xnEfwTai",
 			"--agent", "string",
+			"--async-tools", "{type: enabled}",
 			"--budget.max-list-cost", "{amount: '2500', currency: USD}",
 			"--budget.type", "limit",
 			"--description", "description",
@@ -167,6 +173,8 @@ func TestBetaDeploymentsUpdate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"agent: string\n" +
+			"async_tools:\n" +
+			"  type: enabled\n" +
 			"budget:\n" +
 			"  max_list_cost:\n" +
 			"    amount: '2500'\n" +

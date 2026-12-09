@@ -284,6 +284,11 @@ var messagesCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:      "Maximum number of times the tool can be used in the API request.",
 			InnerField: "max_uses",
 		},
+		&requestflag.InnerFlag[int64]{
+			Name:       "tool.max-wait-seconds",
+			Usage:      "The longest that one wait may last, in seconds. The model is told this limit. The API does not enforce it, so your code must end the wait.",
+			InnerField: "max_wait_seconds",
+		},
 		&requestflag.InnerFlag[string]{
 			Name:       "tool.name",
 			Usage:      "Name of the tool.\n\nThis is how the tool will be called by the model and in `tool_use` blocks.",
@@ -301,7 +306,7 @@ var messagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "tool.type",
-			Usage:      `Allowed values: "custom", "bash_20250124", "code_execution_20250522", "code_execution_20250825", "code_execution_20260120", "code_execution_20260521", "browser_toolset_20260801", "memory_20250818", "computer_toolset_20260801", "text_editor_20250124", "text_editor_20250429", "text_editor_20250728", "web_search_20250305", "web_fetch_20250910", "web_search_20260209", "web_fetch_20260209", "web_fetch_20260309", "web_search_20260318", "web_fetch_20260318", "tool_search_tool_bm25_20251119", "tool_search_tool_bm25", "tool_search_tool_regex_20251119", "tool_search_tool_regex".`,
+			Usage:      `Allowed values: "custom", "bash_20250124", "code_execution_20250522", "code_execution_20250825", "code_execution_20260120", "code_execution_20260521", "browser_toolset_20260801", "memory_20250818", "computer_toolset_20260801", "text_editor_20250124", "text_editor_20250429", "text_editor_20250728", "web_search_20250305", "web_fetch_20250910", "web_search_20260209", "web_fetch_20260209", "web_fetch_20260309", "web_search_20260318", "web_fetch_20260318", "tool_search_tool_bm25_20251119", "tool_search_tool_bm25", "tool_search_tool_regex_20251119", "tool_search_tool_regex", "wait_20261101".`,
 			InnerField: "type",
 		},
 		&requestflag.InnerFlag[map[string]any]{
@@ -523,6 +528,11 @@ var messagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 			Usage:      "Maximum number of times the tool can be used in the API request.",
 			InnerField: "max_uses",
 		},
+		&requestflag.InnerFlag[int64]{
+			Name:       "tool.max-wait-seconds",
+			Usage:      "The longest that one wait may last, in seconds. The model is told this limit. The API does not enforce it, so your code must end the wait.",
+			InnerField: "max_wait_seconds",
+		},
 		&requestflag.InnerFlag[string]{
 			Name:       "tool.name",
 			Usage:      "Name of the tool.\n\nThis is how the tool will be called by the model and in `tool_use` blocks.",
@@ -540,7 +550,7 @@ var messagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "tool.type",
-			Usage:      `Allowed values: "custom", "bash_20250124", "code_execution_20250522", "code_execution_20250825", "code_execution_20260120", "code_execution_20260521", "browser_toolset_20260801", "memory_20250818", "computer_toolset_20260801", "text_editor_20250124", "text_editor_20250429", "text_editor_20250728", "web_search_20250305", "web_fetch_20250910", "web_search_20260209", "web_fetch_20260209", "web_fetch_20260309", "web_search_20260318", "web_fetch_20260318", "tool_search_tool_bm25_20251119", "tool_search_tool_bm25", "tool_search_tool_regex_20251119", "tool_search_tool_regex".`,
+			Usage:      `Allowed values: "custom", "bash_20250124", "code_execution_20250522", "code_execution_20250825", "code_execution_20260120", "code_execution_20260521", "browser_toolset_20260801", "memory_20250818", "computer_toolset_20260801", "text_editor_20250124", "text_editor_20250429", "text_editor_20250728", "web_search_20250305", "web_fetch_20250910", "web_search_20260209", "web_fetch_20260209", "web_fetch_20260309", "web_search_20260318", "web_fetch_20260318", "tool_search_tool_bm25_20251119", "tool_search_tool_bm25", "tool_search_tool_regex_20251119", "tool_search_tool_regex", "wait_20261101".`,
 			InnerField: "type",
 		},
 		&requestflag.InnerFlag[map[string]any]{

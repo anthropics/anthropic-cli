@@ -16,6 +16,7 @@ func TestBetaSessionsCreate(t *testing.T) {
 			"beta:sessions", "create",
 			"--agent", "agent_011CZkYpogX7uDKUyvBTophP",
 			"--environment-id", "env_011CZkZ9X2dpNyB7HsEFoRfW",
+			"--async-tools", "{type: enabled}",
 			"--budget", "{max_list_cost: {amount: '2500', currency: USD}, type: limit}",
 			"--initial-event", "{content: [{text: 'Where is my order #1234?', type: text}], type: user.message}",
 			"--metadata", "{foo: string}",
@@ -38,6 +39,7 @@ func TestBetaSessionsCreate(t *testing.T) {
 			"beta:sessions", "create",
 			"--agent", "agent_011CZkYpogX7uDKUyvBTophP",
 			"--environment-id", "env_011CZkZ9X2dpNyB7HsEFoRfW",
+			"--async-tools", "{type: enabled}",
 			"--budget.max-list-cost", "{amount: '2500', currency: USD}",
 			"--budget.type", "limit",
 			"--initial-event", "{content: [{text: 'Where is my order #1234?', type: text}], type: user.message}",
@@ -55,6 +57,8 @@ func TestBetaSessionsCreate(t *testing.T) {
 		pipeData := []byte("" +
 			"agent: agent_011CZkYpogX7uDKUyvBTophP\n" +
 			"environment_id: env_011CZkZ9X2dpNyB7HsEFoRfW\n" +
+			"async_tools:\n" +
+			"  type: enabled\n" +
 			"budget:\n" +
 			"  max_list_cost:\n" +
 			"    amount: '2500'\n" +

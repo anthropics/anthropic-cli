@@ -30,6 +30,11 @@ var betaSessionsCreate = requestflag.WithInnerFlags(cli.Command{
 			BodyPath: "environment_id",
 		},
 		&requestflag.Flag[map[string]any]{
+			Name:     "async-tools",
+			Usage:    "Whether the agent can keep working and respond to messages while its tool calls run. Defaults to disabled. Supported on select models; with `enabled`, session creation fails with an error if the model does not support async tools.",
+			BodyPath: "async_tools",
+		},
+		&requestflag.Flag[map[string]any]{
 			Name:     "budget",
 			Usage:    "Enforced spend ceiling for the session. Omit to create an uncapped session. Every model the session can run — the agent's model and each callable agent's model — must have a public list price, or the request is rejected with reason `model_not_budgetable`.",
 			BodyPath: "budget",
@@ -113,6 +118,13 @@ var betaSessionsCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "agent.version",
 			Usage:      "The specific `agent` version to use. Omit to use the latest version. Must be at least 1 if specified.",
 			InnerField: "version",
+		},
+	},
+	"async-tools": {
+		&requestflag.InnerFlag[string]{
+			Name:       "async-tools.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
 		},
 	},
 	"budget": {
