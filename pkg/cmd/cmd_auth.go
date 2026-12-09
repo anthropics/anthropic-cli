@@ -516,6 +516,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 		OrganizationUUID: tok.Organization.UUID,
 		OrganizationName: tok.Organization.Name,
 		AccountEmail:     tok.Account.EmailAddress,
+		AccountUUID:      tok.Account.UUID,
 		WorkspaceID:      tok.Workspace.ID,
 		WorkspaceName:    tok.Workspace.Name,
 	}); err != nil {
@@ -1252,13 +1253,10 @@ func authPrintCredentials(ctx context.Context, c *cli.Command) error {
 			if tok.Scope != "" {
 				creds.Scope = tok.Scope
 			}
-			if tok.Organization.UUID != "" {
-				creds.OrganizationUUID = tok.Organization.UUID
-				creds.OrganizationName = tok.Organization.Name
-			}
-			if tok.Account.EmailAddress != "" {
-				creds.AccountEmail = tok.Account.EmailAddress
-			}
+			creds.OrganizationUUID = cmp.Or(creds.OrganizationUUID, tok.Organization.UUID)
+			creds.OrganizationName = cmp.Or(creds.OrganizationName, tok.Organization.Name)
+			creds.AccountEmail = cmp.Or(creds.AccountEmail, tok.Account.EmailAddress)
+			creds.AccountUUID = cmp.Or(creds.AccountUUID, tok.Account.UUID)
 			if err := config.WriteCredentials(credsPath, creds); err != nil {
 				return fmt.Errorf("write refreshed credentials: %w", err)
 			}
