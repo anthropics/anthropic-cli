@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.2](https://github.com/anthropics/anthropic-cli/compare/sandboxes-v0.1.1...sandboxes-v0.1.2) (2026-12-09)
+
+### Bug Fixes
+
+* **sandboxes:** update the sandbox image's ant from 2.5.0 to 2.16.0
+
+
+### Chores
+
+* bump go sdk to v2.20.0
+
 ## [0.1.1](https://github.com/anthropics/anthropic-cli/compare/sandboxes-v0.1.0...sandboxes-v0.1.1) (2026-11-24)
 
 ### Bug Fixes
