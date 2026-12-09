@@ -1,5 +1,50 @@
 # Changelog
 
+## [2.18.0](https://github.com/anthropics/anthropic-cli/compare/v2.17.0...v2.18.0) (2026-12-09)
+
+### Features
+
+* **api:** add async tools and Managed Agents custom tool policies
+
+  Adds `status` on tool results, the `wait_20261101` tool and `capabilities.async_tools`. Managed Agents gains `async_tools` on sessions and deployments, and `permission_policy` on custom tools.
+
+* **api:** add Claude Tag Bundle repositories and plugins endpoints
+* **api:** add Connectors, Connector Requests and Connector Request Blocks to the Admin API
+* **api:** add support for reading and replacing the IP allowlist
+* **auth:** save the account ID with the login
+
+
+### Bug Fixes
+
+* **apply:** detect outside changes by updated_at alone, so new API fields are ignored and a paused deployment needs --force
+
+  Pausing and unpausing both move `updated_at`, and a deployment can pause itself after a failed run. To resume one, unpause it first, then apply once with `--force`.
+
+* **auth:** keep the login's saved details on token refresh
+
+  This includes fields that other programs saved, which `ant auth print-credentials` now prints too.
+
+* **cli:** show which file or step failed alongside an API error
+* **cli:** stop dropping rows when switching to raw JSON in the explorer
+
+
+### Performance Improvements
+
+* **cli:** decide on color once per list or stream, not for every item
+
+
+### Chores
+
+* bump go sdk to v2.20.0
+* **docs:** add deprecation messages to deprecated fields
+* **docs:** drop workspace removal advice from telemetry destinations
+* **docs:** use valid dates in Analytics API examples
+
+
+### Documentation
+
+* **api:** list the supported order_by values for the analytics endpoints
+
 ## [2.17.0](https://github.com/anthropics/anthropic-cli/compare/v2.16.0...v2.17.0) (2026-12-07)
 
 ### Features
