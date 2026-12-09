@@ -126,7 +126,7 @@ jobs:
           GORELEASER_VERSION: v2.15.3
           GORELEASER_SHA256: 3b24b3a1629be21a9527d2f46f08b9bbf012c52fe33395714fe2c70acee57e0f
         run: |
-          curl -fsSL --retry 3 \
+          curl -fsSL --retry 3 --retry-all-errors \
             "https://github.com/goreleaser/goreleaser/releases/download/${GORELEASER_VERSION}/goreleaser_Linux_x86_64.tar.gz" \
             -o "$RUNNER_TEMP/goreleaser.tar.gz"
           echo "${GORELEASER_SHA256}  $RUNNER_TEMP/goreleaser.tar.gz" | sha256sum -c -
