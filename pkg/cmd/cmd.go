@@ -1022,6 +1022,15 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:ip-allowlist",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationIPAllowlistRetrieve,
+					&betaOrganizationIPAllowlistUpdate,
+				},
+			},
+			{
 				Name:     "beta:organization:analytics:summaries",
 				Category: "API RESOURCE",
 				Suggest:  true,
