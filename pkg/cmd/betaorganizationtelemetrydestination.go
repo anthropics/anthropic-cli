@@ -94,10 +94,11 @@ var betaOrganizationTelemetryDestinationsRetrieve = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "destination-id",
-			Usage:     "ID of the destination (`tdst_...`).",
-			Required:  true,
-			PathParam: "destination_id",
+			Name:        "destination-id",
+			Usage:       "ID of the destination (`tdst_...`).",
+			Required:    true,
+			PathParam:   "destination_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
@@ -242,10 +243,11 @@ var betaOrganizationTelemetryDestinationsDelete = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "destination-id",
-			Usage:     "ID of the destination (`tdst_...`).",
-			Required:  true,
-			PathParam: "destination_id",
+			Name:        "destination-id",
+			Usage:       "ID of the destination (`tdst_...`).",
+			Required:    true,
+			PathParam:   "destination_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
@@ -263,10 +265,11 @@ var betaOrganizationTelemetryDestinationsTest = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "destination-id",
-			Usage:     "ID of the destination to test (starts with `tdst_`).",
-			Required:  true,
-			PathParam: "destination_id",
+			Name:        "destination-id",
+			Usage:       "ID of the destination to test (starts with `tdst_`).",
+			Required:    true,
+			PathParam:   "destination_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
