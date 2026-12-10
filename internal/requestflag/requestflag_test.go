@@ -599,6 +599,33 @@ func TestYamlHandling(t *testing.T) {
 		}
 	})
 
+	t.Run("Keep text as typed", func(t *testing.T) {
+		t.Parallel()
+
+		for _, text := range []string{
+			"Answer in French. # never in English",
+			"# Title",
+			"# Title\nYou are a pirate.",
+			"\u00a0",
+			"line one\nline two",
+		} {
+			cv := &cliValue[any]{}
+			assert.NoError(t, cv.Set(text))
+			assert.Equal(t, text, cv.Get())
+		}
+
+		for yamlText, want := range map[string]string{
+			"\"quoted # text\"":  "quoted # text",
+			"'quoted' # comment": "quoted",
+			"|\n  block\n  text": "block\ntext",
+			" padded ":           "padded",
+		} {
+			cv := &cliValue[any]{}
+			assert.NoError(t, cv.Set(yamlText))
+			assert.Equal(t, want, cv.Get())
+		}
+	})
+
 	t.Run("Parse @file.txt as YAML", func(t *testing.T) {
 		t.Parallel()
 

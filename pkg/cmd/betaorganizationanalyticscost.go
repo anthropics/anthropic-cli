@@ -12,14 +12,14 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-var betaOrganizationAnalyticsCostList = cli.Command{
+var betaOrganizationAnalyticsCostList = requestflag.WithInnerFlags(cli.Command{
 	Name:    "list",
 	Usage:   "Get cost in USD across a date range, broken out by dimension.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[any]{
 			Name:      "starting-at",
-			Usage:     "Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days and no earlier than 2026-01-01T00:00:00Z.",
+			Usage:     "Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than 2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days before the current UTC day.",
 			Required:  true,
 			QueryPath: "starting_at",
 		},
@@ -44,6 +44,11 @@ var betaOrganizationAnalyticsCostList = cli.Command{
 			QueryPath: "api_key_ids",
 		},
 		&requestflag.Flag[[]string]{
+			Name:      "claude-project-id",
+			Usage:     "Filter to usage in specific claude.ai Projects, by Project ID (for example `claude_proj_...` or `chan_...`), matched exactly. Usage outside a Project never matches. Use `group_by[]=claude_project_id` to break out per-Project values.",
+			QueryPath: "claude_project_ids",
+		},
+		&requestflag.Flag[[]string]{
 			Name:      "claude-tag-category",
 			Usage:     "Filter to Claude Tag (Claude in Slack) usage in specific spend categories. Usage with no category never matches. Use `group_by[]=claude_tag_category` to break out per-category values.",
 			QueryPath: "claude_tag_categories",
@@ -65,7 +70,7 @@ var betaOrganizationAnalyticsCostList = cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:      "ending-at",
-			Usage:     "End of range, exclusive. Required when `time_bucket_width` is set. Without `time_bucket_width`, defaults to the earlier of now and `starting_at` + 31 days. The range may span at most 31 days.",
+			Usage:     "End of range, exclusive. Required when `time_bucket_width` is set. Without `time_bucket_width`, defaults to the earlier of now and `starting_at` + 31 days. The range may span at most 31 days. With `claude_project_id` or a Project tag in `group_by[]`, the limit can be lower and `ending_at` can be required: see the `claude_project_id` row field.",
 			QueryPath: "ending_at",
 		},
 		&requestflag.Flag[[]string]{
@@ -81,7 +86,7 @@ var betaOrganizationAnalyticsCostList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:      "group-by",
-			Usage:     "Dimensions to break cost out by (at most 5, not counting `cost_type` and `token_type`): one row per combination of their values with cost in the range (and per time bucket, when `time_bucket_width` is set), every combination returned across pages rather than a capped top set. `cost_type` and `token_type` do not count toward `limit`: `cost_type` returns one row per cost component (tokens, web search, code execution, and `session_usage`, Claude Managed Agents session time); `token_type` returns one row per token type, each with `cost_type: \"tokens\"`; combining both returns the per-token-type rows plus the web-search, code-execution and session-usage rows. When omitted, a single row aggregates the whole range.",
+			Usage:     "Dimensions to break cost out by (at most 5, not counting `cost_type` and `token_type`): one row per combination of their values with cost in the range (and per time bucket, when `time_bucket_width` is set), every combination returned across pages rather than a capped top set. `cost_type` and `token_type` do not count toward `limit`: `cost_type` returns one row per cost component (tokens, web search, code execution, and `session_usage`, Claude Managed Agents session time); `token_type` returns one row per token type, each with `cost_type: \"tokens\"`; combining both returns the per-token-type rows plus the web-search, code-execution and session-usage rows. When omitted, a single row aggregates the whole range. Also takes up to 5 claude.ai Project tags, as `tags.claude_project[<key>]`, such as `tags.claude_project[cost_code]`; these don't count toward the 5 dimensions. With `time_bucket_width` \"1h\" or \"1m\" it takes only 1 tag. Grouping by a tag has the date-range limits given on the `claude_project_id` row field, and cannot be combined with `group_by[]=rbac_group_id` or the `rbac_group_ids[]` filter. For a parent organization's API key, or where the organization can't use Project tags, a request that groups by one gets a 400.",
 			QueryPath: "group_by",
 		},
 		&requestflag.Flag[[]string]{
@@ -150,9 +155,14 @@ var betaOrganizationAnalyticsCostList = cli.Command{
 			Usage:     "Filter to fast or standard inference mode. Use `group_by[]=speed` to break out per-mode values.",
 			QueryPath: "speeds",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:      "tags",
+			Usage:     "Filters by the tags of the claude.ai Project the usage ran in, such as `tags[claude_project][cost_code][]=CC4410`. Values for one key combine with OR, and different keys combine with AND. An empty value matches usage with no value for that key. A request may hold at most 20 values across all keys. A filter's keys and values are part of the URL, so they can appear in request logs. For a parent organization's API key, or where the organization can't use Project tags, a request with this filter gets a 400.",
+			QueryPath: "tags",
+		},
 		&requestflag.Flag[string]{
 			Name:      "time-bucket-width",
-			Usage:     "Time-bucket granularity. When set, rows are returned per time bucket (one per bucket and dimension combination with usage) and each row's `starting_at` and `ending_at` are that bucket's bounds; the time bucket counts toward `limit`. `ending_at` is required when `time_bucket_width` is set, and with `time_bucket_width=\"1m\"` the range may span at most 24 hours. When omitted, each row aggregates the requested range with `starting_at` and `ending_at` each rounded down to the hour.\n\nAllowed values: \"1d\", \"1h\", \"1m\".",
+			Usage:     "Time-bucket granularity. When set, rows are returned per time bucket (one per bucket and dimension combination with usage) and each row's `starting_at` and `ending_at` are that bucket's bounds; the time bucket counts toward `limit`. `ending_at` is required when `time_bucket_width` is set, and with `time_bucket_width=\"1m\"` the range may span at most 24 hours, or 6 hours when `group_by[]` has `claude_project_id` or a Project tag. When omitted, each row aggregates the requested range with `starting_at` and `ending_at` each rounded down to the hour.\n\nAllowed values: \"1d\", \"1h\", \"1m\".",
 			QueryPath: "time_bucket_width",
 		},
 		&requestflag.Flag[[]string]{
@@ -177,7 +187,14 @@ var betaOrganizationAnalyticsCostList = cli.Command{
 	},
 	Action:          handleBetaOrganizationAnalyticsCostList,
 	HideHelpCommand: true,
-}
+}, map[string][]requestflag.HasOuterFlag{
+	"tags": {
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "tags.claude-project",
+			InnerField: "claude_project",
+		},
+	},
+})
 
 func handleBetaOrganizationAnalyticsCostList(ctx context.Context, cmd *cli.Command) error {
 	client := anthropic.NewClient(getDefaultRequestOptions(cmd)...)

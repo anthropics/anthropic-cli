@@ -1348,6 +1348,33 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:apps:project-tag-keys",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAppsProjectTagKeysRetrieve,
+					&betaOrganizationAppsProjectTagKeysList,
+				},
+			},
+			{
+				Name:     "beta:organization:apps:project-tag-keys:values",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAppsProjectTagKeysValuesCreate,
+					&betaOrganizationAppsProjectTagKeysValuesList,
+				},
+			},
+			{
+				Name:     "beta:organization:apps:projects:tags",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAppsProjectsTagsRetrieve,
+					&betaOrganizationAppsProjectsTagsUpdate,
+				},
+			},
+			{
 				Name:     "beta:organization:claude-code:managed-settings:configuration",
 				Category: "API RESOURCE",
 				Suggest:  true,
