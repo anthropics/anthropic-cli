@@ -6,11 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1058,6 +1060,51 @@ func TestShowJSONIterator(t *testing.T) {
 
 		require.NoError(t, err)
 	})
+}
+
+// largeItem is a large struct that keeps its JSON, like a decoded API response.
+type largeItem struct {
+	raw     string
+	decoded [1 << 15]byte
+}
+
+func (item largeItem) RawJSON() string { return item.raw }
+
+func TestItemsAreNotCopiedToTheHeap(t *testing.T) {
+	pipeOutput, pipe, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { pipeOutput.Close(); pipe.Close() })
+	// A pty master echoes what is written to it.
+	terminal := openTerminal(t)
+	tests := []struct {
+		name          string
+		stdout, shown *os.File
+		stream        bool
+		newline       string
+	}{
+		{"Piped", pipe, pipeOutput, false, "\n"},
+		{"StreamOnATerminal", terminal, terminal, true, "\r\n"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			items := slices.Repeat([]largeItem{{raw: "1"}, {raw: "2"}}, 50)
+			iter := &sliceIterator[largeItem]{items: items}
+			var before, after runtime.MemStats
+
+			runtime.ReadMemStats(&before)
+			err := ShowJSONIterator(iter, -1, ShowJSONOpts{Format: "raw", Stdout: test.stdout, stream: test.stream})
+			runtime.ReadMemStats(&after)
+
+			require.NoError(t, err)
+			// Everything else that is allocated is tiny beside the items.
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(len(items)*len(items[0].decoded)/2))
+			// The full stop ends the output, so that reading too little of it fails and does not wait for more.
+			fmt.Fprint(test.stdout, ".")
+			shown, err := bufio.NewReader(test.shown).ReadString('.')
+			require.NoError(t, err)
+			assert.Equal(t, strings.Repeat("1"+test.newline+"2"+test.newline, 50)+".", shown)
+		})
+	}
 }
 
 func TestExploreFallback(t *testing.T) {

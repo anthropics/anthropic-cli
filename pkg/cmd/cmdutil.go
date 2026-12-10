@@ -895,9 +895,12 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 	opts.isListItem = true
 	output := []byte{}
 	numberOfNewlines := 0
+	// Passing each item to itemJSON by value would copy it to the heap, so every item reuses one variable
+	var item T
 	// -1 is used to signal no limit of items to display
 	for itemsToDisplay != 0 && iter.Next() {
-		obj, err := itemJSON(iter.Current())
+		item = iter.Current()
+		obj, err := itemJSON(&item)
 		if err != nil {
 			return err
 		}
@@ -952,7 +955,8 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		pagerOpts.setDefaults()
 
 		for itemsToDisplay != 0 && iter.Next() {
-			obj, err := itemJSON(iter.Current())
+			item = iter.Current()
+			obj, err := itemJSON(&item)
 			if err != nil {
 				return err
 			}
