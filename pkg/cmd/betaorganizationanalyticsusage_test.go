@@ -19,6 +19,7 @@ func TestBetaOrganizationAnalyticsUsageList(t *testing.T) {
 			"--actor-type", "service_account_actor",
 			"--agent-id", "agent_01VHd3EAGJ6PLkP9LM7DDu3f",
 			"--api-key-id", "apikey_01BcDeFgHjKmNpQrStUvWxYz",
+			"--claude-project-id", "claude_proj_01Nm7PqRsTuVwXyZaBcDeFgH",
 			"--claude-tag-category", "engaged",
 			"--claude-tag-user-id", "U0123ABCDEF",
 			"--context-window", "0-200k",
