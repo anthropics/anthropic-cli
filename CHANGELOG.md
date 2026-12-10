@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.19.0](https://github.com/anthropics/anthropic-cli/compare/v2.18.0...v2.19.0) (2026-12-10)
+
+### Features
+
+* **api:** add claude.ai Project filtering and grouping to the usage and cost reports
+* **api:** add delivery_health.traces to beta telemetry destinations
+* **api:** add Project tag filtering and grouping to the usage and cost reports
+* **api:** add support for Project tags in the Admin API
+
+
+### Bug Fixes
+
+* **cli:** send text flags as typed when YAML would cut or join them
+
+
+### Performance Improvements
+
+* **cli:** print lists and streams without a heap copy of each item
+
+
+### Chores
+
+* bump go sdk to v2.21.0
+* **docs:** simplify descriptions of analytics counts
+* **docs:** state the 456-day limit on how far back usage reports can start
+* **internal:** tell reviewers how public names are cased
+
 ## [2.18.0](https://github.com/anthropics/anthropic-cli/compare/v2.17.0...v2.18.0) (2026-12-09)
 
 ### Features
