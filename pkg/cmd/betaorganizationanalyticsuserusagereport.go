@@ -19,7 +19,7 @@ var betaOrganizationAnalyticsUserUsageReportList = cli.Command{
 	Flags: []cli.Flag{
 		&requestflag.Flag[any]{
 			Name:      "starting-at",
-			Usage:     "Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days and no earlier than 2026-01-01T00:00:00Z.",
+			Usage:     "Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than 2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days before the current UTC day.",
 			Required:  true,
 			QueryPath: "starting_at",
 		},
