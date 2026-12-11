@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,6 +58,22 @@ func restoreNetwork(origClient, origDefault http.RoundTripper) {
 	http.DefaultClient.Transport, http.DefaultTransport = origClient, origDefault
 }
 
+// buildBinary builds the CLI the first time it is called, because `go run` would take longer to start than most tests take to run.
+// The binary goes beside the test's own, in a folder that `go test` deletes.
+var buildBinary = sync.OnceValues(func() (string, error) {
+	test, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	_, filename, _, _ := runtime.Caller(0)
+	binary := filepath.Join(filepath.Dir(test), "ant-under-test.exe")
+	output, err := exec.Command("go", "build", "-o", binary, filepath.Join(filepath.Dir(filename), "..", "..", "cmd", "ant")).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("go build: %w\n%s", err, output)
+	}
+	return binary, nil
+})
+
 // TestRunMockTestWithFlags runs a test against a mock server with the provided
 // CLI args and ensures it succeeds
 func TestRunMockTestWithFlags(t *testing.T, args ...string) {
@@ -77,17 +94,13 @@ func TestRunMockTestWithPipeAndFlags(t *testing.T, pipeData []byte, args ...stri
 		conn.Close()
 	}
 
-	// Get the path to the main command
-	_, filename, _, ok := runtime.Caller(0)
-	require.True(t, ok, "Could not get current file path")
-	dirPath := filepath.Dir(filename)
-	project := filepath.Join(dirPath, "..", "..", "cmd", "ant")
+	binary, err := buildBinary()
+	require.NoError(t, err)
 
-	args = append([]string{"run", project, "--base-url", mockServerURL.String()}, args...)
+	args = append([]string{"--base-url", mockServerURL.String()}, args...)
+	t.Logf("Testing command: go run ./cmd/ant %s", strings.Join(args, " "))
 
-	t.Logf("Testing command: go run ./cmd/ant %s", strings.Join(args[2:], " "))
-
-	cmd := exec.Command("go", args...)
+	cmd := exec.Command(binary, args...)
 	cmd.Stdin = bytes.NewReader(pipeData)
 	output, err := cmd.CombinedOutput()
 	assert.NoError(t, err, "Test failed\nError: %v\nOutput: %s", err, output)
