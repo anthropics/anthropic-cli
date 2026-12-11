@@ -14,7 +14,7 @@ import (
 
 var betaOrganizationClaudeTagBundlesRepositoriesRetrieve = cli.Command{
 	Name:    "retrieve",
-	Usage:   "Get the GitHub repositories a Bundle grants Claude read and write access to, by\ntheir current names. Read-only access, access to a personal account's\nrepositories, and access that Claude's GitHub App cannot use now are not\nreturned.",
+	Usage:   "Get the GitHub repositories a Bundle grants Claude write access or read-only\naccess to, by their current names. Access to a personal account's repositories\nand access that Claude's GitHub App cannot use now are not returned.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -35,7 +35,7 @@ var betaOrganizationClaudeTagBundlesRepositoriesRetrieve = cli.Command{
 
 var betaOrganizationClaudeTagBundlesRepositoriesUpdate = cli.Command{
 	Name:    "update",
-	Usage:   "Replace the GitHub repositories a Bundle grants Claude read and write access to.\n`repositories` left out changes nothing, and null or an empty list clears them.\nAn entry the Bundle does not hold must be available to the organization. Access\nthat a read does not return is left as it is, except that adding `owner/*`\nremoves access to a repository that Claude's GitHub App no longer reaches in\nthat GitHub organization. The later of two updates wins. Some Bundles are\nmanaged in claude.ai, and an update of one returns 400.",
+	Usage:   "Replace the GitHub repositories a Bundle grants Claude write access or read-only\naccess to. A list left out is unchanged, and null or an empty list clears it. To\nmove a repository from one list to the other, send both lists. An entry the list\ndoes not hold must be available to the organization. Access that a read does not\nreturn is left as it is, except that adding `owner/*` removes access to a\nrepository that Claude's GitHub App no longer reaches in that GitHub\norganization. The later of two updates wins. Some Bundles are managed in\nclaude.ai, and an update of one returns 400.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -43,6 +43,12 @@ var betaOrganizationClaudeTagBundlesRepositoriesUpdate = cli.Command{
 			Usage:     "The Bundle's identifier, starting with `capp_`.",
 			Required:  true,
 			PathParam: "bundle_id",
+		},
+		&requestflag.Flag[[]string]{
+			Name:     "read-only-repository",
+			Usage:    "The whole list of repositories with read-only access. Each entry the update adds has the form `owner/repo`. Order and letter case are ignored. At most 1,000 distinct entries when the update adds one. Null or an empty list clears it.",
+			BodyPath: "read_only_repositories",
+			Nullable: true,
 		},
 		&requestflag.Flag[[]string]{
 			Name:     "repository",
