@@ -74,11 +74,21 @@ var betaOrganizationAPIKeysList = cli.Command{
 			Usage:     "Filter by the ID of the User who created the object.",
 			QueryPath: "created_by_user_id",
 		},
+		&requestflag.Flag[[]string]{
+			Name:      "key-type",
+			Usage:     "Filter by type of API key. Admin API keys are listed only if you ask for them.",
+			QueryPath: "key_types",
+		},
 		&requestflag.Flag[int64]{
 			Name:      "limit",
 			Usage:     "Number of items to return per page.\n\nDefaults to `20`. Ranges from `1` to `1000`.",
 			Default:   20,
 			QueryPath: "limit",
+		},
+		&requestflag.Flag[[]string]{
+			Name:      "principal-id",
+			Usage:     "Filter by the ID of the user or service account that the API key acts as.\nAn empty value matches the API keys that act as neither.",
+			QueryPath: "principal_ids",
 		},
 		&requestflag.Flag[string]{
 			Name:      "status",

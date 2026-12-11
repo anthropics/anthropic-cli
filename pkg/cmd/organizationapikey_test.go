@@ -52,7 +52,9 @@ func TestOrganizationAPIKeysList(t *testing.T) {
 			"--after-id", "after_id",
 			"--before-id", "before_id",
 			"--created-by-user-id", "created_by_user_id",
+			"--key-type", "user",
 			"--limit", "1",
+			"--principal-id", "string",
 			"--status", "active",
 			"--workspace-id", "workspace_id",
 		)
