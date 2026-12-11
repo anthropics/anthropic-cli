@@ -18,10 +18,11 @@ var organizationAPIKeysRetrieve = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "api-key-id",
-			Usage:     "ID of the API key.",
-			Required:  true,
-			PathParam: "api_key_id",
+			Name:        "api-key-id",
+			Usage:       "ID of the API key.",
+			Required:    true,
+			PathParam:   "api_key_id",
+			DataAliases: []string{"id"},
 		},
 	},
 	Action:          handleOrganizationAPIKeysRetrieve,
@@ -34,10 +35,11 @@ var organizationAPIKeysUpdate = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "api-key-id",
-			Usage:     "ID of the API key.",
-			Required:  true,
-			PathParam: "api_key_id",
+			Name:        "api-key-id",
+			Usage:       "ID of the API key.",
+			Required:    true,
+			PathParam:   "api_key_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[*string]{
 			Name:     "name",
@@ -106,6 +108,23 @@ var organizationAPIKeysList = cli.Command{
 		},
 	},
 	Action:          handleOrganizationAPIKeysList,
+	HideHelpCommand: true,
+}
+
+var organizationAPIKeysDelete = cli.Command{
+	Name:    "delete",
+	Usage:   "Only an Admin API key can be deleted. Archive any other API key instead.",
+	Suggest: true,
+	Flags: []cli.Flag{
+		&requestflag.Flag[string]{
+			Name:        "api-key-id",
+			Usage:       "ID of the API key.",
+			Required:    true,
+			PathParam:   "api_key_id",
+			DataAliases: []string{"id"},
+		},
+	},
+	Action:          handleOrganizationAPIKeysDelete,
 	HideHelpCommand: true,
 }
 
@@ -262,4 +281,46 @@ func handleOrganizationAPIKeysList(ctx context.Context, cmd *cli.Command) error 
 			Transform:      transform,
 		})
 	}
+}
+
+func handleOrganizationAPIKeysDelete(ctx context.Context, cmd *cli.Command) error {
+	client := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
+	unusedArgs := cmd.Args().Slice()
+	if !cmd.IsSet("api-key-id") && len(unusedArgs) > 0 {
+		cmd.Set("api-key-id", unusedArgs[0])
+		unusedArgs = unusedArgs[1:]
+	}
+	if len(unusedArgs) > 0 {
+		return fmt.Errorf("Unexpected extra arguments: %v", unusedArgs)
+	}
+
+	options, err := flagOptions(
+		cmd,
+		apiquery.NestedQueryFormatBrackets,
+		apiquery.ArrayQueryFormatBrackets,
+		EmptyBody,
+		false,
+	)
+	if err != nil {
+		return err
+	}
+
+	var res []byte
+	options = append(options, option.WithResponseBodyInto(&res))
+	_, err = client.Organization.APIKeys.Delete(ctx, cmd.Value("api-key-id").(string), options...)
+	if err != nil {
+		return err
+	}
+
+	obj := gjson.ParseBytes(res)
+	format := cmd.Root().String("format")
+	explicitFormat := cmd.Root().IsSet("format")
+	transform := cmd.Root().String("transform")
+	return ShowJSON(obj, ShowJSONOpts{
+		ExplicitFormat: explicitFormat,
+		Format:         format,
+		RawOutput:      cmd.Root().Bool("raw-output"),
+		Title:          "organization:api-keys delete",
+		Transform:      transform,
+	})
 }

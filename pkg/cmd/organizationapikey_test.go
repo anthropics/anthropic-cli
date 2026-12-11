@@ -60,3 +60,14 @@ func TestOrganizationAPIKeysList(t *testing.T) {
 		)
 	})
 }
+
+func TestOrganizationAPIKeysDelete(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
+	t.Run("regular flags", func(t *testing.T) {
+		mocktest.TestRunMockTestWithFlags(
+			t,
+			"organization:api-keys", "delete",
+			"--api-key-id", "api_key_id",
+		)
+	})
+}

@@ -201,6 +201,7 @@ func init() {
 					&organizationAPIKeysRetrieve,
 					&organizationAPIKeysUpdate,
 					&organizationAPIKeysList,
+					&organizationAPIKeysDelete,
 				},
 			},
 			{
@@ -843,6 +844,7 @@ func init() {
 					&betaOrganizationAPIKeysRetrieve,
 					&betaOrganizationAPIKeysUpdate,
 					&betaOrganizationAPIKeysList,
+					&betaOrganizationAPIKeysDelete,
 				},
 			},
 			{
