@@ -394,8 +394,8 @@ func (f *Flag[T]) PostParse() error {
 						val, f.value, source, f.Name, err,
 					)
 				}
-			} else if val == "" && reflect.TypeOf(f.value).Kind() == reflect.Bool {
-				_ = f.Set(f.Name, "false")
+			} else if _, ok := any(f.Default).(bool); ok {
+				return nil
 			}
 
 			f.hasBeenSet = true
