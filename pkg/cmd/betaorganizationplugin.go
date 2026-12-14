@@ -36,7 +36,7 @@ var betaOrganizationPluginsCreate = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -50,10 +50,11 @@ var betaOrganizationPluginsRetrieve = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "plugin-id",
-			Usage:     "ID of the Plugin (prefixed `plugin_`).",
-			Required:  true,
-			PathParam: "plugin_id",
+			Name:        "plugin-id",
+			Usage:       "ID of the Plugin (prefixed `plugin_`).",
+			Required:    true,
+			PathParam:   "plugin_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:      "organization-id",
@@ -62,7 +63,7 @@ var betaOrganizationPluginsRetrieve = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -76,10 +77,11 @@ var betaOrganizationPluginsUpdate = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "plugin-id",
-			Usage:     "ID of the Plugin (prefixed `plugin_`).",
-			Required:  true,
-			PathParam: "plugin_id",
+			Name:        "plugin-id",
+			Usage:       "ID of the Plugin (prefixed `plugin_`).",
+			Required:    true,
+			PathParam:   "plugin_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:     "served-version-id",
@@ -89,7 +91,7 @@ var betaOrganizationPluginsUpdate = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -155,7 +157,7 @@ var betaOrganizationPluginsList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[int64]{
@@ -173,14 +175,15 @@ var betaOrganizationPluginsDelete = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "plugin-id",
-			Usage:     "ID of the Plugin (prefixed `plugin_`).",
-			Required:  true,
-			PathParam: "plugin_id",
+			Name:        "plugin-id",
+			Usage:       "ID of the Plugin (prefixed `plugin_`).",
+			Required:    true,
+			PathParam:   "plugin_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},

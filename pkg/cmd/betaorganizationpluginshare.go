@@ -46,7 +46,7 @@ var betaOrganizationPluginsSharesList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[int64]{

@@ -97,7 +97,7 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "output-format",
-			Usage:    "A schema to specify Claude's output format in responses. `output_config.format` replaces this parameter. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
+			Usage:    "Deprecated: Use `output_config.format` instead. This parameter will be removed in a future release. A schema to specify Claude's output format in responses. `output_config.format` replaces this parameter. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
 			BodyPath: "output_format",
 		},
 		&requestflag.Flag[string]{
@@ -581,7 +581,7 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "output-format",
-			Usage:    "A schema to specify Claude's output format in responses. `output_config.format` replaces this parameter. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
+			Usage:    "Deprecated: Use `output_config.format` instead. This parameter will be removed in a future release. A schema to specify Claude's output format in responses. `output_config.format` replaces this parameter. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
 			BodyPath: "output_format",
 		},
 		&requestflag.Flag[*string]{

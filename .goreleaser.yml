@@ -83,6 +83,10 @@ archives:
       - completions/*
       - man/*/*
 
+release:
+  # A version like 1.2.0-rc.1 gets a prerelease, which GitHub never shows as the latest.
+  prerelease: auto
+
 snapshot:
   version_template: '{{ .Tag }}-next'
 

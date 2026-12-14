@@ -18,10 +18,11 @@ var betaOrganizationPluginMarketplacesRetrieve = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "marketplace-id",
-			Usage:     "ID of the plugin marketplace (prefixed `marketplace_`).",
-			Required:  true,
-			PathParam: "marketplace_id",
+			Name:        "marketplace-id",
+			Usage:       "ID of the plugin marketplace (prefixed `marketplace_`).",
+			Required:    true,
+			PathParam:   "marketplace_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:      "organization-id",
@@ -30,7 +31,7 @@ var betaOrganizationPluginMarketplacesRetrieve = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -44,10 +45,11 @@ var betaOrganizationPluginMarketplacesUpdate = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "marketplace-id",
-			Usage:     "ID of the plugin marketplace (prefixed `marketplace_`).",
-			Required:  true,
-			PathParam: "marketplace_id",
+			Name:        "marketplace-id",
+			Usage:       "ID of the plugin marketplace (prefixed `marketplace_`).",
+			Required:    true,
+			PathParam:   "marketplace_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:     "default-installation-preference",
@@ -57,7 +59,7 @@ var betaOrganizationPluginMarketplacesUpdate = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -98,7 +100,7 @@ var betaOrganizationPluginMarketplacesList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[int64]{
@@ -124,7 +126,7 @@ var betaOrganizationPluginMarketplacesValidateArchive = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -150,7 +152,7 @@ var betaOrganizationPluginMarketplacesValidateRepository = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},

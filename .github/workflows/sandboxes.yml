@@ -26,6 +26,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  NODE_OPTIONS: --tls-cipher-list=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:HIGH:!kDHE:!aNULL:!PSK:!SRP:!CAMELLIA
+
 jobs:
   test:
     timeout-minutes: 15
@@ -36,6 +39,8 @@ jobs:
       run:
         working-directory: sandboxes
     steps:
+      - uses: $/.github/actions/setup-tls
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Setup go
@@ -70,6 +75,8 @@ jobs:
         ports:
           - 5000:5000
     steps:
+      - uses: $/.github/actions/setup-tls
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0

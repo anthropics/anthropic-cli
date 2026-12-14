@@ -201,6 +201,7 @@ func init() {
 					&organizationAPIKeysRetrieve,
 					&organizationAPIKeysUpdate,
 					&organizationAPIKeysList,
+					&organizationAPIKeysDelete,
 				},
 			},
 			{
@@ -468,6 +469,59 @@ func init() {
 				Suggest:  true,
 				Commands: []*cli.Command{
 					&organizationRBACRolesPermissionsList,
+				},
+			},
+			{
+				Name:     "organization:plugins",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsCreate,
+					&organizationPluginsRetrieve,
+					&organizationPluginsUpdate,
+					&organizationPluginsList,
+					&organizationPluginsDelete,
+				},
+			},
+			{
+				Name:     "organization:plugins:versions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsVersionsCreate,
+					&organizationPluginsVersionsRetrieve,
+					&organizationPluginsVersionsList,
+					&organizationPluginsVersionsDownload,
+				},
+			},
+			{
+				Name:     "organization:plugins:installation-settings",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsInstallationSettingsUpdate,
+					&organizationPluginsInstallationSettingsList,
+					&organizationPluginsInstallationSettingsRemove,
+				},
+			},
+			{
+				Name:     "organization:plugins:shares",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsSharesList,
+				},
+			},
+			{
+				Name:     "organization:plugin-marketplaces",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginMarketplacesRetrieve,
+					&organizationPluginMarketplacesUpdate,
+					&organizationPluginMarketplacesList,
+					&organizationPluginMarketplacesValidateArchive,
+					&organizationPluginMarketplacesValidateRepository,
 				},
 			},
 			{
@@ -843,6 +897,7 @@ func init() {
 					&betaOrganizationAPIKeysRetrieve,
 					&betaOrganizationAPIKeysUpdate,
 					&betaOrganizationAPIKeysList,
+					&betaOrganizationAPIKeysDelete,
 				},
 			},
 			{
@@ -1239,9 +1294,9 @@ func init() {
 				Category: "API RESOURCE",
 				Suggest:  true,
 				Commands: []*cli.Command{
+					&betaOrganizationPluginsInstallationSettingsUpdate,
 					&betaOrganizationPluginsInstallationSettingsList,
 					&betaOrganizationPluginsInstallationSettingsRemove,
-					&betaOrganizationPluginsInstallationSettingsSet,
 				},
 			},
 			{

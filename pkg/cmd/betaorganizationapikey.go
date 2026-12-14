@@ -18,10 +18,11 @@ var betaOrganizationAPIKeysRetrieve = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "api-key-id",
-			Usage:     "ID of the API key.",
-			Required:  true,
-			PathParam: "api_key_id",
+			Name:        "api-key-id",
+			Usage:       "ID of the API key.",
+			Required:    true,
+			PathParam:   "api_key_id",
+			DataAliases: []string{"id"},
 		},
 	},
 	Action:          handleBetaOrganizationAPIKeysRetrieve,
@@ -34,10 +35,11 @@ var betaOrganizationAPIKeysUpdate = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "api-key-id",
-			Usage:     "ID of the API key.",
-			Required:  true,
-			PathParam: "api_key_id",
+			Name:        "api-key-id",
+			Usage:       "ID of the API key.",
+			Required:    true,
+			PathParam:   "api_key_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[*string]{
 			Name:     "name",
@@ -74,11 +76,21 @@ var betaOrganizationAPIKeysList = cli.Command{
 			Usage:     "Filter by the ID of the User who created the object.",
 			QueryPath: "created_by_user_id",
 		},
+		&requestflag.Flag[[]string]{
+			Name:      "key-type",
+			Usage:     "Filter by type of API key. Admin API keys are listed only if you ask for them.",
+			QueryPath: "key_types",
+		},
 		&requestflag.Flag[int64]{
 			Name:      "limit",
 			Usage:     "Number of items to return per page.\n\nDefaults to `20`. Ranges from `1` to `1000`.",
 			Default:   20,
 			QueryPath: "limit",
+		},
+		&requestflag.Flag[[]string]{
+			Name:      "principal-id",
+			Usage:     "Filter by the ID of the user or service account that the API key acts as.\nAn empty value matches the API keys that act as neither.",
+			QueryPath: "principal_ids",
 		},
 		&requestflag.Flag[string]{
 			Name:      "status",
@@ -96,6 +108,23 @@ var betaOrganizationAPIKeysList = cli.Command{
 		},
 	},
 	Action:          handleBetaOrganizationAPIKeysList,
+	HideHelpCommand: true,
+}
+
+var betaOrganizationAPIKeysDelete = cli.Command{
+	Name:    "delete",
+	Usage:   "Only an Admin API key can be deleted. Archive any other API key instead.",
+	Suggest: true,
+	Flags: []cli.Flag{
+		&requestflag.Flag[string]{
+			Name:        "api-key-id",
+			Usage:       "ID of the API key.",
+			Required:    true,
+			PathParam:   "api_key_id",
+			DataAliases: []string{"id"},
+		},
+	},
+	Action:          handleBetaOrganizationAPIKeysDelete,
 	HideHelpCommand: true,
 }
 
@@ -252,4 +281,46 @@ func handleBetaOrganizationAPIKeysList(ctx context.Context, cmd *cli.Command) er
 			Transform:      transform,
 		})
 	}
+}
+
+func handleBetaOrganizationAPIKeysDelete(ctx context.Context, cmd *cli.Command) error {
+	client := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
+	unusedArgs := cmd.Args().Slice()
+	if !cmd.IsSet("api-key-id") && len(unusedArgs) > 0 {
+		cmd.Set("api-key-id", unusedArgs[0])
+		unusedArgs = unusedArgs[1:]
+	}
+	if len(unusedArgs) > 0 {
+		return fmt.Errorf("Unexpected extra arguments: %v", unusedArgs)
+	}
+
+	options, err := flagOptions(
+		cmd,
+		apiquery.NestedQueryFormatBrackets,
+		apiquery.ArrayQueryFormatBrackets,
+		EmptyBody,
+		false,
+	)
+	if err != nil {
+		return err
+	}
+
+	var res []byte
+	options = append(options, option.WithResponseBodyInto(&res))
+	_, err = client.Beta.Organization.APIKeys.Delete(ctx, cmd.Value("api-key-id").(string), options...)
+	if err != nil {
+		return err
+	}
+
+	obj := gjson.ParseBytes(res)
+	format := cmd.Root().String("format")
+	explicitFormat := cmd.Root().IsSet("format")
+	transform := cmd.Root().String("transform")
+	return ShowJSON(obj, ShowJSONOpts{
+		ExplicitFormat: explicitFormat,
+		Format:         format,
+		RawOutput:      cmd.Root().Bool("raw-output"),
+		Title:          "beta:organization:api-keys delete",
+		Transform:      transform,
+	})
 }
