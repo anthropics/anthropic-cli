@@ -13,6 +13,7 @@ permissions:
   contents: read
 
 env:
+  NODE_OPTIONS: --tls-cipher-list=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:HIGH:!kDHE:!aNULL:!PSK:!SRP:!CAMELLIA
   REGISTRY: us-docker.pkg.dev/anthropic-public-registry/sandboxes
 
 jobs:
@@ -24,6 +25,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       ant: ${{ steps.version.outputs.ant }}
     steps:
+    - uses: $/.github/actions/setup-tls
+
     - name: Checkout
       uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       with:
@@ -59,9 +62,11 @@ jobs:
     permissions:
       contents: read
     env:
-      NODE_OPTIONS: --use-openssl-ca
+      NODE_OPTIONS: --use-openssl-ca --tls-cipher-list=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:HIGH:!kDHE:!aNULL:!PSK:!SRP:!CAMELLIA
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
+    - uses: $/.github/actions/setup-tls
+
     - &ca-certificates
       name: Set up CA certificates
       shell: sudo /usr/bin/python3 -I {0}
@@ -156,15 +161,19 @@ jobs:
     runs-on: ubuntu-latest
     environment: production-release
     permissions:
+      # This job checks nothing out, but loading setup-tls reads this repository.
+      contents: read
       id-token: write
       attestations: write
       artifact-metadata: write
     outputs:
       sums: ${{ steps.push.outputs.sums }}
     env:
-      NODE_OPTIONS: --use-openssl-ca
+      NODE_OPTIONS: --use-openssl-ca --tls-cipher-list=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:HIGH:!kDHE:!aNULL:!PSK:!SRP:!CAMELLIA
       VERSION: ${{ needs.verify.outputs.version }}
     steps:
+    - uses: $/.github/actions/setup-tls
+
     - *ca-certificates
 
     - name: Get what the build job saved
@@ -232,6 +241,8 @@ jobs:
     permissions:
       contents: write
     steps:
+    - uses: $/.github/actions/setup-tls
+
     - *ca-certificates
 
     - name: Add the digests to the release notes, and upload the checksums file last
