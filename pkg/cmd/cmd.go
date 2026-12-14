@@ -472,6 +472,59 @@ func init() {
 				},
 			},
 			{
+				Name:     "organization:plugins",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsCreate,
+					&organizationPluginsRetrieve,
+					&organizationPluginsUpdate,
+					&organizationPluginsList,
+					&organizationPluginsDelete,
+				},
+			},
+			{
+				Name:     "organization:plugins:versions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsVersionsCreate,
+					&organizationPluginsVersionsRetrieve,
+					&organizationPluginsVersionsList,
+					&organizationPluginsVersionsDownload,
+				},
+			},
+			{
+				Name:     "organization:plugins:installation-settings",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsInstallationSettingsUpdate,
+					&organizationPluginsInstallationSettingsList,
+					&organizationPluginsInstallationSettingsRemove,
+				},
+			},
+			{
+				Name:     "organization:plugins:shares",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsSharesList,
+				},
+			},
+			{
+				Name:     "organization:plugin-marketplaces",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginMarketplacesRetrieve,
+					&organizationPluginMarketplacesUpdate,
+					&organizationPluginMarketplacesList,
+					&organizationPluginMarketplacesValidateArchive,
+					&organizationPluginMarketplacesValidateRepository,
+				},
+			},
+			{
 				Name:     "beta:models",
 				Category: "API RESOURCE",
 				Suggest:  true,
@@ -1241,9 +1294,9 @@ func init() {
 				Category: "API RESOURCE",
 				Suggest:  true,
 				Commands: []*cli.Command{
+					&betaOrganizationPluginsInstallationSettingsUpdate,
 					&betaOrganizationPluginsInstallationSettingsList,
 					&betaOrganizationPluginsInstallationSettingsRemove,
-					&betaOrganizationPluginsInstallationSettingsSet,
 				},
 			},
 			{

@@ -39,7 +39,7 @@ var betaOrganizationPluginsVersionsCreate = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -59,10 +59,11 @@ var betaOrganizationPluginsVersionsRetrieve = cli.Command{
 			PathParam: "plugin_id",
 		},
 		&requestflag.Flag[string]{
-			Name:      "version",
-			Usage:     "ID of the Plugin Version (prefixed `pluginver_`), or `latest` for the newest one.",
-			Required:  true,
-			PathParam: "version",
+			Name:        "version",
+			Usage:       "ID of the Plugin Version (prefixed `pluginver_`), or `latest` for the newest one.",
+			Required:    true,
+			PathParam:   "version",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:      "organization-id",
@@ -71,7 +72,7 @@ var betaOrganizationPluginsVersionsRetrieve = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -108,7 +109,7 @@ var betaOrganizationPluginsVersionsList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[int64]{
@@ -132,10 +133,11 @@ var betaOrganizationPluginsVersionsDownload = cli.Command{
 			PathParam: "plugin_id",
 		},
 		&requestflag.Flag[string]{
-			Name:      "version",
-			Usage:     "ID of the Plugin Version (prefixed `pluginver_`). `latest` is not accepted here.",
-			Required:  true,
-			PathParam: "version",
+			Name:        "version",
+			Usage:       "ID of the Plugin Version (prefixed `pluginver_`). `latest` is not accepted here.",
+			Required:    true,
+			PathParam:   "version",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:      "organization-id",
@@ -144,7 +146,7 @@ var betaOrganizationPluginsVersionsDownload = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[string]{
