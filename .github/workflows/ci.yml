@@ -28,7 +28,7 @@ jobs:
       contents: read
       pull-requests: read
     runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'sdk-ubuntu-latest-16-core' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    if: github.repository == 'anthropics/anthropic-cli' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
 
     steps:
       - uses: $/.github/actions/setup-tls
@@ -78,7 +78,7 @@ jobs:
       contents: read
       pull-requests: read
     runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'sdk-ubuntu-latest-16-core' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    if: github.repository == 'anthropics/anthropic-cli' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     steps:
       - uses: $/.github/actions/setup-tls
 
@@ -208,7 +208,7 @@ jobs:
       contents: read
       pull-requests: read
     runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'sdk-ubuntu-latest-16-core' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    if: github.repository == 'anthropics/anthropic-cli' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     steps:
       - uses: $/.github/actions/setup-tls
 
@@ -256,7 +256,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'sdk-ubuntu-latest-16-core' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    if: github.repository == 'anthropics/anthropic-cli' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     defaults:
       run:
         working-directory: sandboxes
@@ -305,7 +305,7 @@ jobs:
     timeout-minutes: 5
     name: ci
     needs: [lint, build, test, test-sandboxes]
-    if: always()
+    if: always() && github.repository == 'anthropics/anthropic-cli'
     runs-on: 'ubuntu-latest'
     permissions: {}
     steps:
