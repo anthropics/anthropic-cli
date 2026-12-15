@@ -56,6 +56,7 @@ Configuration comes from the environment (one Kubernetes Secret) plus flags; eve
 | `CMA_DISPATCHER_HANDOFF_WAIT` | `-handoff-wait` | `120s` | time for a session to reach a running pod that collects its work item; the queue's reclaim window is twice this |
 | `CMA_DISPATCHER_SWEEP_INTERVAL` | `-sweep-interval` | `5m` | how often sandboxes are checked against the API |
 | `CMA_DISPATCHER_RETENTION_DAYS` | `-retention-days` | `0` (off) | delete suspended sandboxes idle longer than this |
+| `CMA_DISPATCHER_NEVER_HANDED_OFF_AFTER` | `-never-handed-off-after` | `0` (off) | suspend a running sandbox whose session was never handed to its pod once it has waited this long (see Sweep); `0` or at least twice `-handoff-wait` |
 | `CMA_DISPATCHER_WORKSPACE_CLAIM_SIZE` | `-workspace-claim-size` | `10Gi` | direct path: size of each session's `/workspace` claim; `0` backs `/workspace` with an emptyDir a suspend discards |
 | `CMA_DISPATCHER_WORKSPACE_STORAGE_CLASS` | `-workspace-storage-class` | empty (cluster default) | direct path: StorageClass of that claim |
 | `CMA_DISPATCHER_MAX_CONCURRENT_HANDOFFS` | `-max-concurrent-handoffs` | `0` | sessions provisioned at once; `0` reads the warm pool's replicas, or 8 when that fails |
@@ -107,7 +108,8 @@ It returns `{"session_id","work_id","secret","base_url","environment_id"}`, `sec
 Every sweep interval the dispatcher asks the API about each managed claim's session and deletes the claim, running pod included, when the API answers 404 `not_found_error` with the message `Session not found: <id>`, a `terminated` status, or a session with `archived_at` set, whatever its status.
 Any other answer keeps the claim: a rejected key, an outage, or any other 404, such as the page of a proxy in front of the API or the API's answer to an organization without the beta.
 With `-retention-days N`, a suspended claim whose `anthropic.com/last-active` annotation is older than N days is deleted too; a claim without a parsable annotation is never counted as old.
-A session whose handoff is in flight is left alone by both rules, and a handoff that resumes a suspended sandbox stamps `anthropic.com/last-active` first.
+With `-never-handed-off-after D`, a running sandbox whose pod is ready but was never handed the session, judged by the handoff recorded on a fresh read of the claim, is suspended once it has waited longer than D. Such a pod came up after the queue stopped redelivering the session's work item, for example while the cluster had no room to schedule it, so its worker never runs a session, never exits, and the exit rule never suspends it. The wait counts from the latest of the pod's readiness, the claim's creation (a warm-pool pod was ready before its session claimed it), and the last moment the dispatcher could not take work, because it was starting, a poll failed, or every handoff slot was busy: an item still owed to the session can then arrive long after its pod is ready. The suspend stamps `anthropic.com/last-active`, so retention applies to it, and a later message to the session resumes the sandbox through its handoff. Size D above the longest you have seen between a pod becoming ready and its handoff.
+A session whose handoff is in flight is left alone by these rules, and a handoff that resumes a suspended sandbox stamps `anthropic.com/last-active` first.
 
 ## By path and API version
 

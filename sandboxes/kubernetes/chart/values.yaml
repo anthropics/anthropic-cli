@@ -69,6 +69,13 @@ dispatcher:
   # Delete a suspended sandbox, and its workspace volume, once its session has
   # been idle this many days. 0 keeps them until you delete them.
   retentionDays: 0
+  # Suspend a running sandbox whose session was never handed to it once its
+  # pod has waited this long, as a Go duration such as 30m. Such a pod came up
+  # after the work queue stopped redelivering the session's work, and would
+  # otherwise hold its node until the session is messaged again. The wait
+  # counts only time in which the dispatcher could take work. At least twice
+  # the dispatcher's handoff wait (4m by default). "0" turns it off.
+  neverHandedOffAfter: "0"
   # CPU and memory of the dispatcher.
   resources:
     requests:

@@ -182,6 +182,39 @@ func TestChartPullsBothImagesByDigestWhenGivenTheirDigests(t *testing.T) {
 	}
 }
 
+func TestChartPassesTheNeverHandedOffWaitToTheDispatcher(t *testing.T) {
+	helm := helmBinary(t)
+	for _, tc := range []struct {
+		setting string
+		want    string // empty: the variable is not set
+	}{
+		{"", ""},
+		{"dispatcher.neverHandedOffAfter=0", ""},
+		{"dispatcher.neverHandedOffAfter=30m", "30m"},
+	} {
+		settings := withMinimalSettings("platform=eks")
+		if tc.setting != "" {
+			settings = append(settings, tc.setting)
+		}
+		got, set := "", false
+		for _, spec := range podSpecs(helmTemplate(t, helm, settings...)) {
+			for _, c := range spec.Containers {
+				if c.Name != "dispatcher" {
+					continue
+				}
+				for _, e := range c.Env {
+					if e.Name == "CMA_DISPATCHER_NEVER_HANDED_OFF_AFTER" {
+						got, set = e.Value, true
+					}
+				}
+			}
+		}
+		if got != tc.want || set != (tc.want != "") {
+			t.Errorf("%q: CMA_DISPATCHER_NEVER_HANDED_OFF_AFTER = %q (set %v), want %q", tc.setting, got, set, tc.want)
+		}
+	}
+}
+
 func TestChartKeepsSandboxesOffTheClusterRangesItIsGiven(t *testing.T) {
 	// Given: a GKE cluster with a custom Service range and a public API endpoint.
 	const apiEndpoint, serviceCIDR = "203.0.113.10/32", "198.51.100.0/24"
@@ -259,6 +292,7 @@ func TestChartRefusesValuesItCannotRender(t *testing.T) {
 		{"platform missing", minimalSettings, "platform"},
 		{"platform unknown", withMinimalSettings("platform=aks"), "platform"},
 		{"misspelled key", withMinimalSettings("platform=eks", "sandbox.idleTimeuot=5m"), "idleTimeuot"},
+		{"never-handed-off wait that is not a duration", withMinimalSettings("platform=eks", "dispatcher.neverHandedOffAfter=half an hour"), "neverHandedOffAfter"},
 		{"warm pool on gke", withMinimalSettings("platform=gke", "sandbox.warmPoolSize=2"), "sandbox.warmPoolSize"},
 		{"a sandbox API version off GKE", withMinimalSettings("platform=eks", "gke.sandboxAPIVersion=v1beta1"), "gke.sandboxAPIVersion"},
 		{"a sandbox API version that does not exist", withMinimalSettings("platform=gke", "gke.sandboxAPIVersion=v1"), "sandboxAPIVersion"},

@@ -37,13 +37,15 @@ func TestEnsureClaimReturnsExisting(t *testing.T) {
 		"status": map[string]any{"sandbox": map[string]any{"name": "sb-1"}},
 	})
 	existing.SetLabels(map[string]string{LabelSessionID: "session_01X", LabelEnvironmentID: "env_1", LabelManagedBy: ManagedByValue})
+	created := time.Date(2026, 9, 3, 11, 0, 0, 0, time.UTC)
+	existing.SetCreationTimestamp(metav1.NewTime(created))
 	c, _, _ := newClient(t, "v1beta1", existing)
 	claim, err := c.EnsureClaim(context.Background(), "session_01X")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claim.SandboxName != "sb-1" || claim.SessionID != "session_01X" {
-		t.Errorf("claim = %+v", claim)
+	if claim.SandboxName != "sb-1" || claim.SessionID != "session_01X" || !claim.CreatedAt.Equal(created) {
+		t.Errorf("claim = %+v, want sandbox sb-1, session_01X, created %v", claim, created)
 	}
 }
 

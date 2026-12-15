@@ -62,6 +62,11 @@ type Options struct {
 	// MaxConcurrentHandoffs bounds the sessions being provisioned at once;
 	// the loop stops polling while that many are in flight.
 	MaxConcurrentHandoffs int
+	// NeverHandedOffAfter suspends a running sandbox the session was never
+	// handed to once its pod has waited this long, counted from the latest
+	// of the pod's readiness, the claim's creation and the last moment the
+	// poll loop could not take work. Zero turns it off.
+	NeverHandedOffAfter time.Duration
 }
 
 type Dispatcher struct {
@@ -78,6 +83,11 @@ type Dispatcher struct {
 	// handoffs are the sessions handed to a pod, watched for the worker's
 	// exit, keyed by session id.
 	handoffs map[string]handoff
+	// slotsFull is set while the poll loop waits for a free handoff slot, so
+	// polls nothing. blockedAt is the last other moment it could not take
+	// work: when it started, when a poll failed, when a slot last freed.
+	slotsFull bool
+	blockedAt time.Time
 }
 
 // handoff is what the worker's exit is judged against.
@@ -146,12 +156,22 @@ func (d *Dispatcher) pollLoop(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	slots := make(chan struct{}, d.Options.MaxConcurrentHandoffs)
+	// Work items delivered before this start were never handed off by it.
+	d.markBlocked()
 	failures := 0
 	for ctx.Err() == nil {
 		select {
 		case slots <- struct{}{}:
-		case <-ctx.Done():
-			return
+		default:
+			// Every slot is busy: no work item, a redelivered one
+			// included, reaches the dispatcher until one frees.
+			d.setSlotsFull(true)
+			select {
+			case slots <- struct{}{}:
+				d.setSlotsFull(false)
+			case <-ctx.Done():
+				return
+			}
 		}
 		item, err := d.queue.Poll(ctx, d.Options.WorkerID, 2*d.Options.HandoffWait)
 		if err != nil {
@@ -159,6 +179,7 @@ func (d *Dispatcher) pollLoop(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
+			d.markBlocked()
 			failures++
 			d.logger.Warn("polling the work queue", "error", err, "attempt", failures)
 			sleep(ctx, backoff(failures))
@@ -185,6 +206,33 @@ func (d *Dispatcher) pollLoop(ctx context.Context) {
 			}
 		}()
 	}
+}
+
+func (d *Dispatcher) setSlotsFull(full bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.slotsFull = full
+	if !full {
+		d.blockedAt = d.Now()
+	}
+}
+
+func (d *Dispatcher) markBlocked() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.blockedAt = d.Now()
+}
+
+// lastBlocked is the last moment the poll loop could not take work, so a
+// work item still owed to a session may not have reached the dispatcher:
+// now while every handoff slot is busy, zero if the loop never ran.
+func (d *Dispatcher) lastBlocked() time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.slotsFull {
+		return d.Now()
+	}
+	return d.blockedAt
 }
 
 func (d *Dispatcher) claimInflight(sessionID string) bool {

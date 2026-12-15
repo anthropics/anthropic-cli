@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/anthropics/anthropic-cli/sandboxes/dispatcher/internal/sandbox"
@@ -27,7 +28,8 @@ func (d *Dispatcher) sweepLoop(ctx context.Context) {
 
 // Sweep deletes every managed claim whose session is over, running pod
 // included, and, under a retention limit, suspended claims idle past it;
-// then it checks every watched session whose pod change the watch may have
+// with NeverHandedOffAfter set, it suspends every running sandbox whose pod
+// the session was never handed to and that has waited past it; then it checks every watched session whose pod change the watch may have
 // missed. A session is claimed for the duration of its check, so a handoff
 // never runs against it at the same time.
 func (d *Dispatcher) Sweep(ctx context.Context) error {
@@ -42,8 +44,12 @@ func (d *Dispatcher) Sweep(ctx context.Context) error {
 		if !d.claimInflight(claim.SessionID) {
 			continue
 		}
-		if !d.deleteIfSessionOver(ctx, claim) && d.Options.Retention > 0 && d.suspendedPastRetention(ctx, claim) {
+		switch {
+		case d.deleteIfSessionOver(ctx, claim):
+		case d.Options.Retention > 0 && d.suspendedPastRetention(ctx, claim):
 			d.deleteClaim(ctx, claim, "idle past retention")
+		case d.Options.NeverHandedOffAfter > 0:
+			d.suspendIfNeverHandedOff(ctx, claim)
 		}
 		d.releaseInflight(claim.SessionID)
 	}
@@ -88,6 +94,82 @@ func (d *Dispatcher) suspendedPastRetention(ctx context.Context, claim *sandbox.
 		return false
 	}
 	return !fresh.LastActive.IsZero() && d.Now().Sub(fresh.LastActive) > d.Options.Retention
+}
+
+// suspendIfNeverHandedOff suspends a running sandbox whose pod has waited
+// longer than NeverHandedOffAfter without the session ever being handed to
+// it. That happens when the pod comes up after the queue stopped
+// redelivering the session's work item, for example while the cluster had no
+// room to schedule it: no handoff will reach the pod, and its worker, which
+// never ran a session, never exits, so the exit rule never suspends it and
+// the pod holds its node until the session is messaged again.
+//
+// The wait counts from the latest of three times: the pod's readiness; the
+// claim's creation, since a warm-pool pod was ready before its session
+// claimed it; and the last moment the poll loop could not take work (it
+// started, a poll failed, or every handoff slot was busy), since a work item
+// still owed to the session can then arrive long after its pod is ready. If
+// the session is messaged later, its handoff resumes the sandbox.
+func (d *Dispatcher) suspendIfNeverHandedOff(ctx context.Context, claim *sandbox.SandboxClaim) {
+	sb, err := d.sandboxes.SandboxOf(ctx, claim)
+	if err != nil {
+		d.warnUnlessAbsent(err, "could not read the claim's sandbox; leaving it", claim)
+		return
+	}
+	if sb.Suspended {
+		return
+	}
+	pod, err := d.sandboxes.PodOf(ctx, sb)
+	if err != nil {
+		d.warnUnlessAbsent(err, "could not read the sandbox's pod; leaving it", claim)
+		return
+	}
+	readySince, ready := podReadySince(pod)
+	if !ready {
+		return
+	}
+	waitingSince := latest(readySince, claim.CreatedAt, d.lastBlocked())
+	if d.Now().Sub(waitingSince) <= d.Options.NeverHandedOffAfter {
+		return
+	}
+	if h := d.handoffOfSession(claim.SessionID); h != nil && h.podUID == pod.UID {
+		return
+	}
+	// The listing may predate a handoff that finished before this sweep
+	// claimed the session.
+	fresh, err := d.sandboxes.GetClaim(ctx, claim.Name)
+	if err != nil {
+		d.warnUnlessAbsent(err, "could not re-read the claim; leaving it", claim)
+		return
+	}
+	if fresh.HandoffPodUID == pod.UID {
+		return
+	}
+	d.logger.Info("suspending a sandbox its session was never handed to", "sandbox", sb.Name, "session_id", claim.SessionID, "ready_since", readySince, "waiting_since", waitingSince)
+	if d.suspendSandbox(ctx, fresh, sb) {
+		d.forgetHandoff(claim.SessionID)
+	}
+}
+
+// podReadySince reports when the pod last became ready, and whether it is
+// ready now.
+func podReadySince(pod *corev1.Pod) (time.Time, bool) {
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.LastTransitionTime.Time, c.Status == corev1.ConditionTrue
+		}
+	}
+	return time.Time{}, false
+}
+
+func latest(times ...time.Time) time.Time {
+	var t time.Time
+	for _, c := range times {
+		if c.After(t) {
+			t = c
+		}
+	}
+	return t
 }
 
 // forgetIfClaimGone stops watching a session the sweep's listing lacks once a

@@ -128,6 +128,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		PodPollInterval:       2 * time.Second,
 		SweepInterval:         cfg.SweepInterval,
 		Retention:             cfg.Retention,
+		NeverHandedOffAfter:   cfg.NeverHandedOffAfter,
 		MaxConcurrentHandoffs: maxHandoffs,
 	})
 

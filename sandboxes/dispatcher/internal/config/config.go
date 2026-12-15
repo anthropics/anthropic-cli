@@ -63,6 +63,8 @@ type Config struct {
 	SweepInterval time.Duration
 	// Retention deletes suspended sandboxes idle for longer than it; zero keeps them.
 	Retention time.Duration
+	// NeverHandedOffAfter suspends a running sandbox the session was never handed to once it has waited this long; zero turns it off.
+	NeverHandedOffAfter time.Duration
 	// MaxConcurrentHandoffs bounds the sessions provisioned at once; zero sizes it from the warm pool.
 	MaxConcurrentHandoffs int
 	// WorkspaceClaimSize is the per-session /workspace claim on the direct path; zero backs /workspace with an emptyDir instead.
@@ -108,6 +110,7 @@ func Bind(fs *flag.FlagSet) *Config {
 	fs.DurationVar(&c.APIRequestTimeout, "api-request-timeout", envValue(c, "api-request-timeout", 30*time.Second, time.ParseDuration, "a duration"), "time one CMA API request may take before it fails")
 	fs.DurationVar(&c.HandoffWait, "handoff-wait", envValue(c, "handoff-wait", 120*time.Second, time.ParseDuration, "a duration"), "time a session gets to reach a running pod that collects its work item; the queue's reclaim window is twice this")
 	fs.DurationVar(&c.SweepInterval, "sweep-interval", envValue(c, "sweep-interval", 5*time.Minute, time.ParseDuration, "a duration"), "how often sandboxes are checked against the API")
+	fs.DurationVar(&c.NeverHandedOffAfter, "never-handed-off-after", envValue(c, "never-handed-off-after", time.Duration(0), time.ParseDuration, "a duration"), "suspend a running sandbox whose session was never handed to its pod once the pod has been ready this long while the dispatcher could take work; at least twice -handoff-wait (0 turns it off)")
 	fs.IntVar(&c.retentionDays, "retention-days", envValue(c, "retention-days", 0, strconv.Atoi, "an integer"), "delete suspended sandboxes idle for this many days (0 keeps them)")
 	fs.StringVar(&c.workspaceClaimSize, "workspace-claim-size", env("WORKSPACE_CLAIM_SIZE", "10Gi"), "direct path: size of each session's /workspace claim (0 backs /workspace with an emptyDir a suspend discards)")
 	fs.StringVar(&c.WorkspaceStorageClass, "workspace-storage-class", env("WORKSPACE_STORAGE_CLASS", ""), "direct path: StorageClass of that claim (default: the cluster's default class)")
@@ -180,8 +183,13 @@ func (c *Config) validate() error {
 	if c.APIRequestTimeout <= 0 || c.HandoffWait <= 0 || c.SweepInterval <= 0 {
 		return errors.New("-api-request-timeout, -handoff-wait and -sweep-interval must be positive")
 	}
-	if c.Retention < 0 || c.MaxConcurrentHandoffs < 0 {
-		return errors.New("-retention-days and -max-concurrent-handoffs must not be negative")
+	if c.Retention < 0 || c.MaxConcurrentHandoffs < 0 || c.NeverHandedOffAfter < 0 {
+		return errors.New("-retention-days, -max-concurrent-handoffs and -never-handed-off-after must not be negative")
+	}
+	// Under the queue's reclaim window a work item still owed to the session
+	// may not have been redelivered yet.
+	if c.NeverHandedOffAfter > 0 && c.NeverHandedOffAfter < 2*c.HandoffWait {
+		return fmt.Errorf("-never-handed-off-after must be 0 or at least twice -handoff-wait (%s), not %s", 2*c.HandoffWait, c.NeverHandedOffAfter)
 	}
 	if c.TokenAudience == "" {
 		return errors.New("-token-audience must not be empty")
