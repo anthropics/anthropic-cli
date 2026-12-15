@@ -218,7 +218,7 @@ func TestWorkerRunFileToolsReachMemoryStores(t *testing.T) {
 			"--session-id", "ses_1", "--work-id", "work_1", "--environment-id", "env_1",
 			"--base-url", server.URL,
 			"--work-secret-file", workSecretFile(t, base64.RawURLEncoding.EncodeToString(token)),
-			"--workdir", workdir,
+			"--workdir", workdir, "--allowed-root", t.TempDir(),
 		)
 	}()
 	select {

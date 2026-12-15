@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/lib/environments"
+	"github.com/anthropics/anthropic-sdk-go/v2/tools/agenttoolset"
 	"github.com/urfave/cli/v3"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/trace"
@@ -47,13 +49,15 @@ func workerPollCommandDef() *cli.Command {
 			&cli.StringFlag{Name: "base-url", Sources: cli.EnvVars("ANTHROPIC_BASE_URL")},
 			&cli.StringFlag{Name: "on-work", Usage: "Script to exec for each work item instead of the in-process runner. Receives ANTHROPIC_{WORK_ID,ENVIRONMENT_ID,SESSION_ID,ENVIRONMENT_KEY} in env and the work JSON on stdin. Empty or 'in-process' = built-in runner."},
 			&cli.StringFlag{Name: "workdir", Value: "."},
+			allowedRootFlag(),
 			unrestrictedPathsFlag(),
 			&cli.DurationFlag{Name: "max-idle", Value: anthropic.DefaultMaxIdle, Usage: "stop this long after the session goes idle with stop_reason end_turn; 0 = no timeout"},
 			&cli.IntFlag{Name: "max-concurrent-calls", Value: 1, Usage: "how many tool calls of a session may run at once, at most one per session thread; 0 = the default, negative = no limit"},
 			&cli.StringFlag{Name: "log-format", Value: "text"},
 		},
-		Action:          handleWorkerPoll,
-		HideHelpCommand: true,
+		Action:                    handleWorkerPoll,
+		HideHelpCommand:           true,
+		DisableSliceFlagSeparator: true,
 	}
 }
 
@@ -72,13 +76,39 @@ func workerRunCommandDef() *cli.Command {
 			&cli.StringFlag{Name: "environment-id", Required: true, Sources: cli.EnvVars("ANTHROPIC_ENVIRONMENT_ID")},
 			&cli.StringFlag{Name: "base-url", Sources: cli.EnvVars("ANTHROPIC_BASE_URL")},
 			&cli.StringFlag{Name: "workdir", Value: "."},
+			allowedRootFlag(),
 			unrestrictedPathsFlag(),
 			&cli.DurationFlag{Name: "max-idle", Value: anthropic.DefaultMaxIdle, Usage: "stop this long after the session goes idle with stop_reason end_turn; 0 = no timeout"},
 			&cli.IntFlag{Name: "max-concurrent-calls", Value: 1, Usage: "how many tool calls of a session may run at once, at most one per session thread; 0 = the default, negative = no limit"},
 			&cli.StringFlag{Name: "log-format", Value: "text"},
 		},
-		Action:          handleWorkerRun,
-		HideHelpCommand: true,
+		Action:                    handleWorkerRun,
+		HideHelpCommand:           true,
+		DisableSliceFlagSeparator: true,
+	}
+}
+
+// allowedRootFlag needs DisableSliceFlagSeparator on its command: a path split
+// at a comma would allow a directory nobody named.
+func allowedRootFlag() cli.Flag {
+	return &cli.StringSliceFlag{
+		Name:  "allowed-root",
+		Usage: "absolute path of a directory outside --workdir that the read, write, edit, glob and grep tools may also use; repeat the flag for more directories",
+		Validator: func(roots []string) error {
+			for _, root := range roots {
+				if !filepath.IsAbs(root) {
+					return errors.New("the path must be absolute")
+				}
+			}
+			return nil
+		},
+	}
+}
+
+func workerTools(allowedRoots []string) func(*agenttoolset.AgentToolContext) []anthropic.BetaTool {
+	return func(env *agenttoolset.AgentToolContext) []anthropic.BetaTool {
+		env.AllowedRoots = append(env.AllowedRoots, allowedRoots...)
+		return agenttoolset.BetaAgentToolset20260401(env)
 	}
 }
 
@@ -89,7 +119,7 @@ func unrestrictedPathsFlag() cli.Flag {
 	return &cli.BoolFlag{Name: "unrestricted-paths", Hidden: true, Usage: "no longer supported"}
 }
 
-var errUnrestrictedPaths = errors.New("--unrestricted-paths is no longer supported: the file tools always stay inside --workdir and the session's attached memory stores; remove the flag")
+var errUnrestrictedPaths = errors.New("--unrestricted-paths is no longer supported: remove it, and pass --allowed-root for each directory outside --workdir that the file tools may use")
 
 func handleWorkerPoll(ctx context.Context, cmd *cli.Command) error {
 	baseURL := cmd.String("base-url")
@@ -128,6 +158,7 @@ func handleWorkerPoll(ctx context.Context, cmd *cli.Command) error {
 			EnvironmentKey:     cmd.String("environment-key"),
 			WorkerID:           cmd.String("worker-id"),
 			Workdir:            cmd.String("workdir"),
+			ToolsFunc:          workerTools(cmd.StringSlice("allowed-root")),
 			MaxIdle:            &maxIdle,
 			MaxConcurrentCalls: cmd.Int("max-concurrent-calls"),
 			Logger:             logger,
@@ -189,11 +220,12 @@ func handleWorkerRun(ctx context.Context, cmd *cli.Command) error {
 	// skills, run a SessionToolRunner while heartbeating the work-item lease,
 	// force-stop the work on exit — to the SDK's EnvironmentWorker. That's the
 	// same composition `beta:worker poll`'s in-process path runs, just for a single
-	// item instead of a poll loop. The worker must build the toolset: only it
-	// learns the session's memory-store mount paths the file tools may reach.
+	// item instead of a poll loop. The toolset must be built from the worker's
+	// AgentToolContext: only it holds the session's memory-store mount paths.
 	maxIdle := cmd.Duration("max-idle")
 	worker := environments.NewEnvironmentWorker(client, environments.EnvironmentWorkerOptions{
 		Workdir:            cmd.String("workdir"),
+		ToolsFunc:          workerTools(cmd.StringSlice("allowed-root")),
 		MaxIdle:            &maxIdle,
 		MaxConcurrentCalls: cmd.Int("max-concurrent-calls"),
 		Logger:             logger,
