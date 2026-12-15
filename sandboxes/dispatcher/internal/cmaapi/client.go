@@ -28,12 +28,17 @@ type WorkItem struct {
 type SessionState int
 
 const (
-	// SessionAlive covers every session the API returns that is not terminated.
+	// SessionAlive covers every session the API returns that is neither
+	// terminated nor archived.
 	SessionAlive SessionState = iota
 	// SessionEnded is a session whose status is terminated.
 	SessionEnded
 	// SessionGone is a session the API says, by name, it does not have.
 	SessionGone
+	// SessionArchived is a session the API returns with archived_at set,
+	// whatever its status. Nothing resumes an archived session, so its
+	// sandbox is over like a terminated one's.
+	SessionArchived
 )
 
 type Client struct {
@@ -105,9 +110,9 @@ func (c *Client) Ack(ctx context.Context, workID string) error {
 	return withoutKey(err)
 }
 
-// SessionState asks the API about sessionID. Only the API's own 404 or a
-// terminated status count as gone; any other failure is returned as an error
-// so the caller keeps the session's sandbox.
+// SessionState asks the API about sessionID. Only the API's own 404, a
+// terminated status or an archived_at time count as over; any other failure
+// is returned as an error so the caller keeps the session's sandbox.
 func (c *Client) SessionState(ctx context.Context, sessionID string) (SessionState, error) {
 	session, err := c.api.Beta.Sessions.Get(ctx, sessionID, anthropic.BetaSessionGetParams{})
 	if isGone(err, sessionID) {
@@ -118,6 +123,10 @@ func (c *Client) SessionState(ctx context.Context, sessionID string) (SessionSta
 	}
 	if session.Status == anthropic.BetaManagedAgentsSessionStatusTerminated {
 		return SessionEnded, nil
+	}
+	// The SDK decodes a null or absent archived_at to the zero time.
+	if !session.ArchivedAt.IsZero() {
+		return SessionArchived, nil
 	}
 	return SessionAlive, nil
 }

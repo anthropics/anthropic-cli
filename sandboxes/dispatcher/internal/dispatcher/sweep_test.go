@@ -19,22 +19,24 @@ func TestSweepRetention(t *testing.T) {
 	sessions := fakeSessions{
 		"session_old": cmaapi.SessionAlive, "session_new": cmaapi.SessionAlive, "session_unstamped": cmaapi.SessionAlive,
 		"session_running": cmaapi.SessionAlive, "session_running_ended": cmaapi.SessionEnded, "session_gone": cmaapi.SessionGone,
-		"session_inflight": cmaapi.SessionGone, "session_just_stamped": cmaapi.SessionAlive,
+		"session_running_archived": cmaapi.SessionArchived,
+		"session_inflight":         cmaapi.SessionGone, "session_just_stamped": cmaapi.SessionAlive,
 	}
 	d, _, sandboxes := newDispatcher(t, sessions)
 	d.Options.Retention = 24 * time.Hour
 	d.inflight["session_inflight"] = struct{}{}
 	now := d.Now()
-	running := map[string]bool{"session_running": true, "session_running_ended": true}
+	running := map[string]bool{"session_running": true, "session_running_ended": true, "session_running_archived": true}
 	for id, lastActive := range map[string]time.Time{
-		"session_old":           now.Add(-48 * time.Hour),
-		"session_new":           now.Add(-time.Hour),
-		"session_unstamped":     {},
-		"session_running":       now.Add(-48 * time.Hour),
-		"session_running_ended": now,
-		"session_gone":          now,
-		"session_inflight":      now.Add(-48 * time.Hour),
-		"session_just_stamped":  now.Add(-48 * time.Hour),
+		"session_old":              now.Add(-48 * time.Hour),
+		"session_new":              now.Add(-time.Hour),
+		"session_unstamped":        {},
+		"session_running":          now.Add(-48 * time.Hour),
+		"session_running_ended":    now,
+		"session_running_archived": now,
+		"session_gone":             now,
+		"session_inflight":         now.Add(-48 * time.Hour),
+		"session_just_stamped":     now.Add(-48 * time.Hour),
 	} {
 		claim, _ := sandboxes.EnsureClaim(context.Background(), id)
 		claim.LastActive = lastActive
@@ -49,7 +51,7 @@ func TestSweepRetention(t *testing.T) {
 	if err := d.Sweep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{sandbox.ClaimName("session_old"): true, sandbox.ClaimName("session_gone"): true, sandbox.ClaimName("session_running_ended"): true}
+	want := map[string]bool{sandbox.ClaimName("session_old"): true, sandbox.ClaimName("session_gone"): true, sandbox.ClaimName("session_running_ended"): true, sandbox.ClaimName("session_running_archived"): true}
 	if len(sandboxes.deleted) != len(want) {
 		t.Fatalf("deleted = %v, want %v", sandboxes.deleted, want)
 	}

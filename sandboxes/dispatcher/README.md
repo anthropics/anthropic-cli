@@ -104,7 +104,7 @@ It returns `{"session_id","work_id","secret","base_url","environment_id"}`, `sec
 
 ## Sweep
 
-Every sweep interval the dispatcher asks the API about each managed claim's session and deletes the claim, running pod included, when the API answers 404 `not_found_error` with the message `Session not found: <id>`, or `terminated`.
+Every sweep interval the dispatcher asks the API about each managed claim's session and deletes the claim, running pod included, when the API answers 404 `not_found_error` with the message `Session not found: <id>`, a `terminated` status, or a session with `archived_at` set, whatever its status.
 Any other answer keeps the claim: a rejected key, an outage, or any other 404, such as the page of a proxy in front of the API or the API's answer to an organization without the beta.
 With `-retention-days N`, a suspended claim whose `anthropic.com/last-active` annotation is older than N days is deleted too; a claim without a parsable annotation is never counted as old.
 A session whose handoff is in flight is left alone by both rules, and a handoff that resumes a suspended sandbox stamps `anthropic.com/last-active` first.
