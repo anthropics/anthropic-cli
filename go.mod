@@ -1,6 +1,6 @@
 module github.com/anthropics/anthropic-cli/v2
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.22.0
