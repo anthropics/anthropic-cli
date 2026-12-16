@@ -106,7 +106,7 @@ func connectWeb(ctx context.Context, cmd *cli.Command, api live.SessionService, 
 		Logf:       func(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) },
 	}
 	if !cmd.Bool("no-browser") {
-		opts.Open = openBrowser
+		opts.Open = openFile
 	}
 	return web.Serve(ctx, threads, opts)
 }

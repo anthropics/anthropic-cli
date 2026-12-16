@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -64,6 +65,18 @@ func TestProfileActivate(t *testing.T) {
 		assert.Contains(t, err.Error(), "ant auth login --profile nope")
 		// Must not have clobbered active_config on a failed activate.
 		assert.Equal(t, "work", strings.TrimSpace(string(mustRead(t, config.ActiveConfigPath(dir)))))
+	})
+
+	t.Run("goes by what exists, not by what can be read", func(t *testing.T) {
+		assert.ErrorContains(t, run(t, profileCmd(), "profile", "activate", strings.Repeat("x", 300)), "doesn't exist")
+		if runtime.GOOS == "windows" || os.Getuid() == 0 {
+			t.Skip("no mode bits")
+		}
+		require.NoError(t, os.Chmod(config.ProfilePath(dir, "work"), 0))
+		assert.NoError(t, run(t, profileCmd(), "profile", "activate", "work"))
+		require.NoError(t, os.Chmod(config.ProfilesDir(dir), 0))
+		t.Cleanup(func() { os.Chmod(config.ProfilesDir(dir), 0o700) })
+		assert.ErrorContains(t, run(t, profileCmd(), "profile", "activate", "work"), "doesn't exist")
 	})
 
 	t.Run("requires exactly one arg", func(t *testing.T) {

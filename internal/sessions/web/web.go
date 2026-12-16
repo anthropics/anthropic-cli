@@ -18,11 +18,11 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 	"github.com/anthropics/anthropic-cli/v2/internal/sessions/live"
 )
 
@@ -95,14 +95,19 @@ const redirectPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"
 // openFromFile opens url by way of a file that only this user can read: other
 // local users can read the opener's arguments, and could spend the code first.
 func (srv *server) openFromFile(url string, open func(path string) error) error {
-	file, err := os.CreateTemp("", "ant-session-viewer-*.html")
+	dir, err := securefs.CreateTempRoot()
 	if err != nil {
 		return err
 	}
-	srv.redirectFile = file.Name()
-	_, err = fmt.Fprintf(file, redirectPage, url)
-	if err = errors.Join(err, file.Close()); err == nil {
-		err = open(file.Name())
+	srv.redirectDir = dir
+	const name = "ant-session-viewer.html"
+	err = dir.Write(name, securefs.Bytes(fmt.Appendf(nil, redirectPage, url)), securefs.RefuseExisting)
+	var path securefs.SubprocessPath
+	if err == nil {
+		path, err = dir.PathForSubprocess(name)
+	}
+	if err == nil {
+		err = open(path.Value())
 	}
 	if err != nil {
 		srv.removeRedirectFile()
@@ -111,7 +116,9 @@ func (srv *server) openFromFile(url string, open func(path string) error) error 
 }
 
 func (srv *server) removeRedirectFile() {
-	_ = os.Remove(srv.redirectFile)
+	if srv.redirectDir != nil {
+		_ = srv.redirectDir.Destroy()
+	}
 }
 
 // loadViewer inflates the embedded viewer page.

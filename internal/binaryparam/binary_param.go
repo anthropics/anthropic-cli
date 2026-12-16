@@ -2,7 +2,8 @@ package binaryparam
 
 import (
 	"io"
-	"os"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 const stdinGlyph = "-"
@@ -21,7 +22,12 @@ func FileOrStdin(stdin io.ReadCloser, path string) (io.ReadCloser, bool, error) 
 		return stdin, true, nil
 	}
 
-	readCloser, err := os.Open(path)
+	trusted, err := securefs.Trust(path)
+	if err != nil {
+		return nil, false, err
+	}
+
+	readCloser, err := securefs.OpenUploadFile(trusted)
 	if err != nil {
 		return nil, false, err
 	}

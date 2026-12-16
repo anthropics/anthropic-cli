@@ -1,21 +1,20 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
-	"time"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/lib/environments"
 	"github.com/anthropics/anthropic-sdk-go/v2/tools/agenttoolset"
@@ -247,10 +246,20 @@ func handleWorkerRun(ctx context.Context, cmd *cli.Command) error {
 func workerRunCredentials(cmd *cli.Command) (environmentKey, workSecret string, err error) {
 	environmentKey = cmd.String("environment-key")
 	if path := cmd.String("work-secret-file"); path != "" {
-		if err := refuseWorldAccessibleSecretFile(path); err != nil {
+		trusted, err := securefs.Trust(path)
+		if err != nil {
+			return "", "", fmt.Errorf("read work secret file: %w", err)
+		}
+		// securefs.ReadSecretFile would refuse group access and a pipe such as <(...).
+		file, err := securefs.OpenUploadFile(trusted)
+		if err != nil {
+			return "", "", fmt.Errorf("read work secret file: %w", err)
+		}
+		defer file.Close()
+		if err := refuseWorldAccessibleSecretFile(path, file); err != nil {
 			return "", "", err
 		}
-		buf, err := os.ReadFile(path)
+		buf, err := io.ReadAll(file)
 		if err != nil {
 			return "", "", fmt.Errorf("read work secret file: %w", err)
 		}
@@ -269,11 +278,11 @@ func workerRunCredentials(cmd *cli.Command) (environmentKey, workSecret string, 
 // on the machine can read or write. Group access stays allowed — Kubernetes
 // deployments write the token 0440 under another owner and the worker reads
 // it through the group bit. Skipped on Windows, whose mode bits are synthetic.
-func refuseWorldAccessibleSecretFile(path string) error {
+func refuseWorldAccessibleSecretFile(path string, file *os.File) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
-	info, err := os.Stat(path)
+	info, err := file.Stat()
 	if err != nil {
 		return fmt.Errorf("stat work secret file: %w", err)
 	}
@@ -306,37 +315,19 @@ func newOnWorkRunner(cmd *cli.Command, logger *slog.Logger) func(context.Context
 				slog.String("work_id", work.ID))
 			return nil
 		}
-		sessionID := work.Data.ID
-		c := exec.CommandContext(ctx, script)
-		c.Env = append(os.Environ(),
-			"ANTHROPIC_WORK_ID="+work.ID,
-			"ANTHROPIC_ENVIRONMENT_ID="+work.EnvironmentID,
-			"ANTHROPIC_SESSION_ID="+sessionID,
-			"ANTHROPIC_ENVIRONMENT_KEY="+environmentKey,
-		)
-		// Fold child stdout into our stderr so a stderr-based log consumer sees
-		// one unified stream. `ant beta:worker poll` produces no stdout itself, so
-		// we're not stepping on a pipeable output channel.
-		c.Stdout = os.Stderr
-		c.Stderr = os.Stderr
-		c.Cancel = func() error { return c.Process.Signal(syscall.SIGTERM) }
-		c.WaitDelay = 30 * time.Second
-		if buf, err := json.Marshal(work); err == nil {
-			c.Stdin = bytes.NewReader(buf)
-		} else {
+		payload, err := json.Marshal(work)
+		if err != nil {
 			logger.WarnContext(ctx, "marshal work for stdin failed, script will see empty stdin",
 				slog.String("work_id", work.ID), slog.Any("error", err))
 		}
 		logger.InfoContext(ctx, "spawning on-work script", slog.String("script", script), slog.String("work_id", work.ID))
-		err := c.Run()
-		if err != nil {
-			// exec.Error means the script could not be started at all (file not
-			// found, not executable) — that's operator configuration, retrying
-			// every claim will just burn through the queue. Fail hard.
-			var execErr *exec.Error
-			if errors.As(err, &execErr) {
-				return fmt.Errorf("%w: on-work script %q is unrunnable: %w", errFatalWorker, script, err)
-			}
+		err = runOnWorkScript(ctx, script, []string{
+			"ANTHROPIC_WORK_ID=" + work.ID,
+			"ANTHROPIC_ENVIRONMENT_ID=" + work.EnvironmentID,
+			"ANTHROPIC_SESSION_ID=" + work.Data.ID,
+			"ANTHROPIC_ENVIRONMENT_KEY=" + environmentKey,
+		}, payload)
+		if err != nil && !errors.Is(err, errFatalWorker) {
 			logger.WarnContext(ctx, "on-work script exited non-zero", slog.String("work_id", work.ID), slog.Any("error", err))
 		}
 		return err

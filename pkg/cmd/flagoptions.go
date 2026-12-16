@@ -20,6 +20,7 @@ import (
 	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
 	"github.com/anthropics/anthropic-cli/v2/internal/debugmiddleware"
 	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/goccy/go-yaml"
 	"github.com/urfave/cli/v3"
@@ -171,7 +172,7 @@ func embedFilesValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *onceStdi
 				}
 				return reflect.ValueOf(string(content)), nil
 			}
-			content, err := os.ReadFile(s)
+			content, err := readFile(s)
 			if err != nil {
 				return v, err
 			}
@@ -195,7 +196,7 @@ func embedFilesValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *onceStdi
 					}
 					return reflect.ValueOf(base64.StdEncoding.EncodeToString(content)), nil
 				}
-				content, err := os.ReadFile(filename)
+				content, err := readFile(filename)
 				if err != nil {
 					return v, err
 				}
@@ -211,7 +212,7 @@ func embedFilesValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *onceStdi
 					}
 					return reflect.ValueOf(string(content)), nil
 				}
-				content, err := os.ReadFile(filename)
+				content, err := readFile(filename)
 				if err != nil {
 					return v, err
 				}
@@ -227,7 +228,7 @@ func embedFilesValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *onceStdi
 					}
 					return reflect.ValueOf(base64.StdEncoding.EncodeToString(content)), nil
 				}
-				content, err := os.ReadFile(filename)
+				content, err := readFile(filename)
 				if err != nil {
 					// If the string is "@username", it's probably supposed to be a
 					// string literal and not a file reference. However, if the
@@ -557,7 +558,11 @@ func (f fileUpload) Close() error {
 // is the path's basename and whose content type is derived from the file
 // extension (falling back to application/octet-stream when unknown).
 func openFileUpload(path string) (fileUpload, error) {
-	file, err := os.Open(path)
+	trusted, err := securefs.Trust(path)
+	if err != nil {
+		return fileUpload{}, err
+	}
+	file, err := securefs.OpenUploadFile(trusted)
 	if err != nil {
 		return fileUpload{}, err
 	}
@@ -570,6 +575,15 @@ func openFileUpload(path string) (fileUpload, error) {
 		filename:    filepath.Base(path),
 		contentType: contentType,
 	}, nil
+}
+
+func readFile(path string) ([]byte, error) {
+	file, err := openFileUpload(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
 }
 
 // applyDataAliases rewrites keys in a body map based on flag `DataAliases` metadata. For top-level flags,

@@ -1,12 +1,13 @@
 package claude
 
 import (
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 // schema is the file layout `ant apply` expects: a resource as a YAML file, or
@@ -190,8 +191,13 @@ func kindNames() string {
 // Skills are the only kind declared that way: their content is a folder of
 // files, marked by a SKILL.md at its root.
 func (schema) IsResourceDir(dir string) (core.Kind, bool) {
-	st, err := os.Stat(filepath.Join(dir, skillFileName))
-	return KindSkill, err == nil && !st.IsDir()
+	trusted, err := securefs.Trust(dir)
+	if err != nil {
+		return KindSkill, false
+	}
+	st, found, err := securefs.RootAt(trusted, securefs.OwnerOnly).Stat(skillFileName)
+	// A SKILL.md that links elsewhere still marks a skill, for LoadDir to refuse.
+	return KindSkill, found && st.Kind != securefs.KindDir || errors.Is(err, securefs.EscapesRoot)
 }
 
 // LoadDir reads a skill directory.

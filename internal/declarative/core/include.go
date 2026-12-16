@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,19 +93,19 @@ func (l *Loader) includeFile(src *Source, path string) ([]any, error) {
 // written. Either way an empty result is for the caller to refuse.
 func matchInclude(pattern string) ([]string, error) {
 	if !isGlob(pattern) {
-		info, err := os.Stat(pattern)
+		dir, err := isDir(pattern)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		if info.IsDir() {
+		if dir {
 			return nil, fmt.Errorf("is a directory; name the files inside it, or use a glob")
 		}
 		return []string{pattern}, nil
 	}
-	candidates, err := filepath.Glob(pattern)
+	candidates, err := glob(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("bad pattern: %w", err)
 	}
@@ -115,7 +114,7 @@ func matchInclude(pattern string) ([]string, error) {
 		if !isDataFile(c) {
 			continue
 		}
-		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+		if dir, err := isDir(c); err == nil && !dir {
 			out = append(out, c)
 		}
 	}
@@ -142,7 +141,7 @@ func readIncluded(path string) ([]any, error) {
 	if !isDataFile(path) {
 		return nil, fmt.Errorf("unsupported extension (expected .yml, .yaml or .json)")
 	}
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if err != nil {
 		return nil, err
 	}

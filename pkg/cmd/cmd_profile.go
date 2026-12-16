@@ -3,11 +3,15 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
 	"github.com/urfave/cli/v3"
 )
@@ -62,7 +66,14 @@ func profileActivate(ctx context.Context, c *cli.Command) error {
 }
 
 func requireProfile(dir, name string) error {
-	if _, err := os.Stat(config.ProfilePath(dir, name)); err != nil {
+	_, err := readTrustedFile(config.ProfilePath(dir, name), securefs.ReadUncheckedFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// A file that can't be read is still a profile.
+		if names, _ := config.ListProfiles(dir); slices.Contains(names, name) {
+			return nil
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("profile %q doesn't exist. Run `ant auth login --profile %s` to create it", name, name)
 	}
 	return nil

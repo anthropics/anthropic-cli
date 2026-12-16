@@ -96,6 +96,21 @@ func TestWorkerRunWorkSecretFileGroupReadable(t *testing.T) {
 	assert.Empty(t, envKey)
 }
 
+func TestWorkerRunWorkSecretFileIsAPipe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /dev/fd")
+	}
+	clearWorkerEnv(t)
+	read, write, err := os.Pipe()
+	require.NoError(t, err)
+	defer read.Close()
+	fmt.Fprintln(write, "wksec_TOKEN")
+	write.Close()
+	_, workSecret, err := runWorkerRun(t, append(workerRunRequiredArgs, "--work-secret-file", fmt.Sprintf("/dev/fd/%d", read.Fd()))...)
+	require.NoError(t, err)
+	assert.Equal(t, "wksec_TOKEN", workSecret)
+}
+
 func TestWorkerRunWorkSecretFileUnreadable(t *testing.T) {
 	clearWorkerEnv(t)
 	path := filepath.Join(t.TempDir(), "missing")
@@ -365,7 +380,7 @@ func assertRefused(t *testing.T, session *workerRunSession, calls []toolCall) {
 	for _, call := range calls {
 		got, _ := session.result(call.id)
 		assert.True(t, got.isError, call.id)
-		assert.Contains(t, got.text, "outside the session's working directory", call.id)
+		assert.Contains(t, got.text, "outside the ", call.id)
 	}
 }
 

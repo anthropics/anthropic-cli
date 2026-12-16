@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 // lockfileSchemaVersion guards against a future format change silently
@@ -176,7 +177,7 @@ func FindLockfile(r *Registry, start string) (*Lockfile, error) {
 	}
 	for dir := abs; ; dir = filepath.Dir(dir) {
 		candidate := filepath.Join(dir, r.LockfileName())
-		if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
+		if dir, err := isDir(candidate); err == nil && !dir {
 			return LoadLockfile(r, candidate)
 		}
 		// Stop at the filesystem root, and don't wander out of the repository
@@ -189,7 +190,7 @@ func FindLockfile(r *Registry, start string) (*Lockfile, error) {
 }
 
 func isRepoRoot(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, ".git"))
+	_, err := isDir(filepath.Join(dir, ".git"))
 	return err == nil
 }
 
@@ -202,7 +203,7 @@ func LoadLockfile(r *Registry, path string) (*Lockfile, error) {
 	}
 	lf := newLockfile(abs)
 
-	data, err := os.ReadFile(abs)
+	data, err := readFile(abs)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return lf, nil
@@ -260,36 +261,9 @@ func (lf *Lockfile) Save() error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(lf.Path, append(data, '\n'), 0o644)
-}
-
-// writeFileAtomic writes via a temp file in the same directory so a crash or a
-// full disk can't truncate existing state.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	path, err := securefs.Trust(lf.Path)
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmpName, perm); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return securefs.WriteConfigFile(path, append(data, '\n'))
 }

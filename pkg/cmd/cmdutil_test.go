@@ -148,69 +148,32 @@ func TestWriteBinaryResponse(t *testing.T) {
 	})
 }
 
-func TestCreateDownloadFile(t *testing.T) {
-	t.Run("creates file with filename from header", func(t *testing.T) {
-		t.Chdir(t.TempDir())
+func TestSaveDownload(t *testing.T) {
+	for name, test := range map[string]struct{ header, first, second string }{
+		"filename from header": {`attachment; filename="test.txt"`, `^test\.txt$`, `^test-\d+\.txt$`},
+		"no header":            {"", `^file-\d+\.\w+$`, `^file-\d+\.\w+$`},
+		"control sequences": {
+			"attachment; filename=\"a\x1b]52;c;aGVsbG8=\x07b.bin\"",
+			`^a\\x1b]52;c;aGVsbG8=\\ab\.bin$`, `^a\\x1b]52;c;aGVsbG8=\\ab-\d+\.bin$`,
+		},
+		"directory traversal": {`attachment; filename="../../../etc/passwd"`, `^passwd$`, `^passwd-\d+\.\w+$`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			resp := &http.Response{Header: http.Header{"Content-Disposition": []string{test.header}}}
 
-		resp := &http.Response{
-			Header: http.Header{
-				"Content-Disposition": []string{`attachment; filename="test.txt"`},
-			},
-		}
-		file, err := createDownloadFile(resp, []byte("test content"))
-		require.NoError(t, err)
-		defer file.Close()
-		assert.Equal(t, "test.txt", filepath.Base(file.Name()))
+			first, err := saveDownload(resp, []byte("first content"))
+			require.NoError(t, err)
+			second, err := saveDownload(resp, []byte("second content"))
+			require.NoError(t, err)
 
-		// Create a second file with the same name to ensure it doesn't clobber the first
-		resp2 := &http.Response{
-			Header: http.Header{
-				"Content-Disposition": []string{`attachment; filename="test.txt"`},
-			},
-		}
-		file2, err := createDownloadFile(resp2, []byte("second content"))
-		require.NoError(t, err)
-		defer file2.Close()
-		assert.NotEqual(t, file.Name(), file2.Name(), "second file should have a different name")
-		assert.Contains(t, filepath.Base(file2.Name()), "test")
-	})
-
-	t.Run("creates temp file when no header", func(t *testing.T) {
-		t.Chdir(t.TempDir())
-
-		resp := &http.Response{Header: http.Header{}}
-		file, err := createDownloadFile(resp, []byte("test content"))
-		require.NoError(t, err)
-		defer file.Close()
-		assert.Contains(t, filepath.Base(file.Name()), "file-")
-	})
-
-	t.Run("escapes control sequences in the filename", func(t *testing.T) {
-		t.Chdir(t.TempDir())
-
-		resp := &http.Response{
-			Header: http.Header{"Content-Disposition": []string{"attachment; filename=\"a\x1b]52;c;aGVsbG8=\x07b.bin\""}},
-		}
-		file, err := createDownloadFile(resp, []byte("test content"))
-		require.NoError(t, err)
-		defer file.Close()
-
-		assert.Equal(t, `a\x1b]52;c;aGVsbG8=\ab.bin`, filepath.Base(file.Name()))
-	})
-
-	t.Run("prevents directory traversal", func(t *testing.T) {
-		t.Chdir(t.TempDir())
-
-		resp := &http.Response{
-			Header: http.Header{
-				"Content-Disposition": []string{`attachment; filename="../../../etc/passwd"`},
-			},
-		}
-		file, err := createDownloadFile(resp, []byte("test content"))
-		require.NoError(t, err)
-		defer file.Close()
-		assert.Equal(t, "passwd", filepath.Base(file.Name()))
-	})
+			assert.Regexp(t, test.first, first)
+			assert.Regexp(t, test.second, second)
+			content, err := os.ReadFile(first)
+			require.NoError(t, err)
+			assert.Equal(t, "first content", string(content))
+		})
+	}
 }
 
 func TestValidateBaseURL(t *testing.T) {
