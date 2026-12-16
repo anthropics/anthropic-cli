@@ -13,7 +13,7 @@ func TestBetaOrganizationExternalStorageCreate(t *testing.T) {
 			t,
 			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:external-storage", "create",
-			"--provider-config", "{account_id: '111122223333', bucket_name: acme-safety-retention, region: us-east-2, type: aws}",
+			"--provider-config", "{account_id: '111122223333', bucket_name: acme-safety-retention, region: us-east-1, type: aws}",
 			"--display-name", "x",
 			"--user-profile-id", "uprof_01SDCCSbTxrXDpWc1phhtcfK",
 			"--beta", "computer-use-2024-10-22",
@@ -26,7 +26,7 @@ func TestBetaOrganizationExternalStorageCreate(t *testing.T) {
 			"provider_config:\n" +
 			"  account_id: '111122223333'\n" +
 			"  bucket_name: acme-safety-retention\n" +
-			"  region: us-east-2\n" +
+			"  region: us-east-1\n" +
 			"  type: aws\n" +
 			"display_name: x\n" +
 			"user_profile_id: uprof_01SDCCSbTxrXDpWc1phhtcfK\n")
