@@ -192,8 +192,8 @@ jobs:
     # A new version needs its own digest: the goreleaser_Linux_x86_64.tar.gz line of that release's checksums.txt.
     - name: Install GoReleaser
       env:
-        GORELEASER_VERSION: v2.15.3
-        GORELEASER_SHA256: 3b24b3a1629be21a9527d2f46f08b9bbf012c52fe33395714fe2c70acee57e0f
+        GORELEASER_VERSION: v2.17.1
+        GORELEASER_SHA256: a99bbc7ae0d8d897b07c4c497a9b62f222558804715ef219d1af05a7e417bc80
       run: |
         curl -fsSL --retry 3 --retry-all-errors \
           "https://github.com/goreleaser/goreleaser/releases/download/${GORELEASER_VERSION}/goreleaser_Linux_x86_64.tar.gz" \
