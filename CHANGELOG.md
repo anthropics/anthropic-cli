@@ -1,5 +1,36 @@
 # Changelog
 
+## [2.21.0](https://github.com/anthropics/anthropic-cli/compare/v2.20.0...v2.21.0) (2026-12-16)
+
+### Features
+
+* **api:** add IAM user and root user caller types for Amazon Bedrock
+* **api:** add support for telemetry destinations outside beta
+* **worker:** add `--allowed-root` to `ant beta:worker poll` and `run`
+
+  The `read`, `write`, `edit`, `glob` and `grep` tools can use each directory named with the flag, as well as `--workdir` and the session's memory stores. Pass an absolute path, and repeat the flag for more directories. A path that leads out of these directories, through `..` or a symlink, is still refused. Without the flag nothing changes.
+
+
+### Bug Fixes
+
+* include the team ID in the macOS code signature
+
+
+### Chores
+
+* bump go sdk to v2.23.0
+* bump go sdk to v2.24.0
+* **docs:** update field descriptions for Amazon Bedrock
+* **docs:** use us-east-1 in the External Storage region examples
+* **internal:** update code owners
+
+
+### Build System
+
+* require Go 1.26.12 or later
+
+  This Go version prefers P-384 to X25519 in TLS handshakes. If a server, proxy or firewall rejects the connection, set `GODEBUG=tlsdemote256ecc=0`.
+
 ## [2.20.0](https://github.com/anthropics/anthropic-cli/compare/v2.19.0...v2.20.0) (2026-12-14)
 
 ### Features
