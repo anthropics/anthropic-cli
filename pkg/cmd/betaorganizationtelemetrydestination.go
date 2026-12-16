@@ -46,7 +46,7 @@ var betaOrganizationTelemetryDestinationsCreate = requestflag.WithInnerFlags(cli
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -102,7 +102,7 @@ var betaOrganizationTelemetryDestinationsRetrieve = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -154,7 +154,7 @@ var betaOrganizationTelemetryDestinationsUpdate = requestflag.WithInnerFlags(cli
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -225,7 +225,7 @@ var betaOrganizationTelemetryDestinationsList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[int64]{
@@ -251,7 +251,7 @@ var betaOrganizationTelemetryDestinationsDelete = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -273,7 +273,7 @@ var betaOrganizationTelemetryDestinationsTest = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
