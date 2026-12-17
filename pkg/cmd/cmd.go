@@ -525,6 +525,29 @@ func init() {
 				},
 			},
 			{
+				Name:     "organization:telemetry-destinations",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationTelemetryDestinationsCreate,
+					&organizationTelemetryDestinationsRetrieve,
+					&organizationTelemetryDestinationsUpdate,
+					&organizationTelemetryDestinationsList,
+					&organizationTelemetryDestinationsDelete,
+					&organizationTelemetryDestinationsTest,
+				},
+			},
+			{
+				Name:     "organization:telemetry-destinations:workspaces",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationTelemetryDestinationsWorkspacesList,
+					&organizationTelemetryDestinationsWorkspacesAdd,
+					&organizationTelemetryDestinationsWorkspacesRemove,
+				},
+			},
+			{
 				Name:     "beta:models",
 				Category: "API RESOURCE",
 				Suggest:  true,

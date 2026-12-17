@@ -183,15 +183,14 @@ func TestWorkerUnrestrictedPathsRejectedUpFront(t *testing.T) {
 	}
 }
 
-// twoThreadSession sends all its calls at once, each from a thread of its own,
-// and terminates the session once they all have a result. It hands out one work
-// item, then refuses the next poll so that `poll` returns.
-type twoThreadSession struct {
-	*workerRunSession
-	polled atomic.Bool
+// oneWorkItem hands out one work item, then refuses the next poll so that
+// `poll` returns. The session handler serves every other request.
+type oneWorkItem struct {
+	session http.Handler
+	polled  atomic.Bool
 }
 
-func (s *twoThreadSession) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *oneWorkItem) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	const work = `{"id":"work_1","type":"work","environment_id":"env_1","state":"queued","data":{"type":"session","id":"ses_1"}}`
 	w.Header().Set("Content-Type", "application/json")
 	switch {
@@ -200,11 +199,54 @@ func (s *twoThreadSession) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"permission_error","message":"no more work"}}`)
 	case strings.HasSuffix(r.URL.Path, "/work/poll"), strings.HasSuffix(r.URL.Path, "/ack"):
 		_, _ = io.WriteString(w, work)
-	case strings.HasSuffix(r.URL.Path, "/events/stream"):
-		s.stream(w, r)
 	default:
-		s.workerRunSession.ServeHTTP(w, r)
+		s.session.ServeHTTP(w, r)
 	}
+}
+
+// workerCommands are the two ways to serve a session's tool calls in process.
+var workerCommands = []struct {
+	def     func() *cli.Command
+	args    []string
+	wantErr string
+}{
+	{def: workerRunCommandDef, args: append([]string{"run"}, workerRunRequiredArgs...)},
+	{def: workerPollCommandDef, args: []string{"poll", "--environment-id", "env_1"}, wantErr: "no more work"},
+}
+
+func serveWorkerSession(t *testing.T, session http.Handler, def *cli.Command, args []string, wantErr string) {
+	t.Helper()
+	server := httptest.NewServer(&oneWorkItem{session: session})
+	defer server.Close()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run(t, def, slices.Concat(args, []string{"--environment-key", "envkey_1", "--base-url", server.URL})...)
+	}()
+	select {
+	case err := <-done:
+		if wantErr == "" {
+			require.NoError(t, err)
+		} else {
+			require.ErrorContains(t, err, wantErr)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the worker did not finish")
+	}
+}
+
+// twoThreadSession sends all its calls at once, each from a thread of its own,
+// and terminates the session once they all have a result.
+type twoThreadSession struct {
+	*workerRunSession
+}
+
+func (s *twoThreadSession) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/events/stream") {
+		s.stream(w, r)
+		return
+	}
+	s.workerRunSession.ServeHTTP(w, r)
 }
 
 func (s *twoThreadSession) stream(w http.ResponseWriter, r *http.Request) {
@@ -232,14 +274,6 @@ func TestWorkerMaxConcurrentCalls(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the calls are bash commands")
 	}
-	commands := []struct {
-		def     func() *cli.Command
-		args    []string
-		wantErr string
-	}{
-		{def: workerRunCommandDef, args: append([]string{"run"}, workerRunRequiredArgs...)},
-		{def: workerPollCommandDef, args: []string{"poll", "--environment-id", "env_1"}, wantErr: "no more work"},
-	}
 	limits := []struct {
 		name     string
 		args     []string
@@ -251,7 +285,7 @@ func TestWorkerMaxConcurrentCalls(t *testing.T) {
 		{name: "two", args: []string{"--max-concurrent-calls", "2"}, parallel: true},
 		{name: "negative", args: []string{"--max-concurrent-calls", "-1"}, parallel: true},
 	}
-	for _, command := range commands {
+	for _, command := range workerCommands {
 		for _, limit := range limits {
 			t.Run(command.args[0]+"/"+limit.name, func(t *testing.T) {
 				clearWorkerEnv(t)
@@ -270,28 +304,123 @@ func TestWorkerMaxConcurrentCalls(t *testing.T) {
 						{id: "second", name: "bash", input: map[string]any{"command": "touch second"}},
 					},
 				}}
-				server := httptest.NewServer(session)
-				defer server.Close()
-
-				args := slices.Concat(command.args, limit.args, []string{
-					"--environment-key", "envkey_1", "--base-url", server.URL, "--workdir", t.TempDir(),
-				})
-				done := make(chan error, 1)
-				go func() { done <- run(t, command.def(), args...) }()
-				select {
-				case err := <-done:
-					if command.wantErr == "" {
-						require.NoError(t, err)
-					} else {
-						require.ErrorContains(t, err, command.wantErr)
-					}
-				case <-time.After(30 * time.Second):
-					t.Fatal("the worker did not finish")
-				}
+				args := slices.Concat(command.args, limit.args, []string{"--workdir", t.TempDir()})
+				serveWorkerSession(t, session, command.def(), args, command.wantErr)
 
 				first, _ := session.result("first")
 				assert.Equal(t, want, strings.TrimSpace(first.text))
 			})
+		}
+	}
+}
+
+// allowedRootFixture has a workdir, two directories to allow, and files around
+// them. Both halves of out are absolute paths when it is split at its comma.
+type allowedRootFixture struct {
+	base, work, in, out string
+}
+
+func newAllowedRootFixture(t *testing.T) allowedRootFixture {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("creating a symlink needs a privilege")
+	}
+	base := t.TempDir()
+	f := allowedRootFixture{base: base, work: base + "/work", in: base + "/in", out: base + "/left," + base + "/right"}
+	for _, dir := range []string{base, f.work, f.in, f.out, base + "/left", base + "/right", base + "/in-other"} {
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		require.NoError(t, os.WriteFile(dir+"/a.txt", []byte("text in "+dir), 0o600))
+	}
+	require.NoError(t, os.Symlink(base+"/a.txt", f.in+"/file-link"))
+	require.NoError(t, os.Symlink(base+"/in-other", f.in+"/dir-link"))
+	require.NoError(t, os.Symlink(base+"/missing.txt", f.in+"/dangling-link"))
+	return f
+}
+
+func (f allowedRootFixture) callsInside() []toolCall {
+	return []toolCall{
+		{id: "read", name: "read", input: map[string]any{"file_path": f.in + "/a.txt"}},
+		{id: "write", name: "write", input: map[string]any{"file_path": f.out + "/new/b.txt", "content": "written"}},
+		{id: "edit", name: "edit", input: map[string]any{"file_path": f.out + "/a.txt", "old_string": "text in", "new_string": "edit in"}},
+		{id: "glob", name: "glob", input: map[string]any{"pattern": "*.txt", "path": f.in}},
+		{id: "grep", name: "grep", input: map[string]any{"pattern": "text in", "path": f.in}},
+	}
+}
+
+func (f allowedRootFixture) callsOutside() []toolCall {
+	return []toolCall{
+		{id: "parent", name: "read", input: map[string]any{"file_path": f.base + "/a.txt"}},
+		{id: "dot_dot", name: "read", input: map[string]any{"file_path": f.in + "/../a.txt"}},
+		{id: "same_prefix", name: "read", input: map[string]any{"file_path": f.base + "/in-other/a.txt"}},
+		{id: "left_of_comma", name: "read", input: map[string]any{"file_path": f.base + "/left/a.txt"}},
+		{id: "right_of_comma", name: "read", input: map[string]any{"file_path": f.base + "/right/a.txt"}},
+		{id: "file_link", name: "read", input: map[string]any{"file_path": f.in + "/file-link"}},
+		{id: "dir_link", name: "grep", input: map[string]any{"pattern": "text in", "path": f.in + "/dir-link"}},
+		{id: "dangling_link", name: "write", input: map[string]any{"file_path": f.in + "/dangling-link", "content": "written"}},
+	}
+}
+
+func assertRefused(t *testing.T, session *workerRunSession, calls []toolCall) {
+	t.Helper()
+	for _, call := range calls {
+		got, _ := session.result(call.id)
+		assert.True(t, got.isError, call.id)
+		assert.Contains(t, got.text, "outside the session's working directory", call.id)
+	}
+}
+
+func TestWorkerAllowedRoot(t *testing.T) {
+	for _, command := range workerCommands {
+		t.Run(command.args[0], func(t *testing.T) {
+			clearWorkerEnv(t)
+			f := newAllowedRootFixture(t)
+			session := &workerRunSession{t: t, results: map[string]toolResult{}, calls: slices.Concat(f.callsInside(), f.callsOutside())}
+
+			args := slices.Concat(command.args, []string{"--workdir", f.work, "--allowed-root", f.in, "--allowed-root", f.out})
+			serveWorkerSession(t, session, command.def(), args, command.wantErr)
+
+			read, _ := session.result("read")
+			assert.Contains(t, read.text, "text in "+f.in)
+			glob, _ := session.result("glob")
+			assert.Contains(t, glob.text, "a.txt")
+			grep, _ := session.result("grep")
+			assert.Contains(t, grep.text, "text in "+f.in)
+			assert.Equal(t, 1, strings.Count(grep.text, "text in"), grep.text)
+			written, err := os.ReadFile(f.out + "/new/b.txt")
+			require.NoError(t, err)
+			assert.Equal(t, "written", string(written))
+			edited, err := os.ReadFile(f.out + "/a.txt")
+			require.NoError(t, err)
+			assert.Equal(t, "edit in "+f.out, string(edited))
+
+			assertRefused(t, session, f.callsOutside())
+			assert.NoFileExists(t, f.base+"/missing.txt")
+		})
+	}
+}
+
+func TestWorkerWithoutAllowedRootStaysInWorkdir(t *testing.T) {
+	for _, command := range workerCommands {
+		t.Run(command.args[0], func(t *testing.T) {
+			clearWorkerEnv(t)
+			f := newAllowedRootFixture(t)
+			session := &workerRunSession{t: t, results: map[string]toolResult{}, calls: f.callsInside()}
+
+			serveWorkerSession(t, session, command.def(), slices.Concat(command.args, []string{"--workdir", f.work}), command.wantErr)
+
+			assertRefused(t, session, session.calls)
+		})
+	}
+}
+
+func TestWorkerAllowedRootMustBeAbsolute(t *testing.T) {
+	clearWorkerEnv(t)
+	t.Setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:1")
+
+	for _, command := range workerCommands {
+		for _, root := range []string{"", ".", "uploads", "~/uploads"} {
+			args := slices.Concat(command.args, []string{"--environment-key", "envkey_1", "--allowed-root", t.TempDir(), "--allowed-root", root})
+			require.ErrorContains(t, run(t, command.def(), args...), "the path must be absolute", "%s %q", command.args[0], root)
 		}
 	}
 }
