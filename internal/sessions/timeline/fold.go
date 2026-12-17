@@ -269,9 +269,13 @@ func (f *Fold) pushBlock(block Block) {
 	f.owner[block.Event.ID] = idx
 }
 
-// endTurn files a span end under the turn its model_request_start_id names,
-// never under whichever turn happens to be accepting.
+// endTurn counts usage and attaches the span end to its turn when possible.
+// Usage still counts if an interrupt dropped the turn or replay skipped its start.
 func (f *Fold) endTurn(ev Event) {
+	if usage := UsageOf(ev); usage != nil {
+		f.usage = Usage{f.usage.Input + usage.Input, f.usage.Output + usage.Output}
+	}
+
 	startID, last := ev.ModelRequestStartID, f.end()-1
 	idx, seen := f.owner[startID]
 	switch {
@@ -284,9 +288,6 @@ func (f *Fold) endTurn(ev Event) {
 	turn := &f.nodes[idx]
 	turn.Open = false
 	turn.Blocks = append(turn.Blocks, Block{Kind: BlockRequestEnd, Event: ev})
-	if usage := UsageOf(ev); usage != nil {
-		f.usage = Usage{f.usage.Input + usage.Input, f.usage.Output + usage.Output}
-	}
 	f.owner[ev.ID] = idx
 	f.touch(idx)
 }
