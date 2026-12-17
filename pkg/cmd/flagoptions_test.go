@@ -240,7 +240,8 @@ func TestEmbedFiles(t *testing.T) {
 		t.Run(tt.name+" io.Reader", func(t *testing.T) {
 			t.Parallel()
 
-			_, err := embedFiles(tt.input, EmbedIOReader, nil)
+			got, err := embedFiles(tt.input, EmbedIOReader, nil)
+			t.Cleanup(func() { closeFiles(got) })
 			if tt.wantErr {
 				require.Error(t, err)
 			} else {
@@ -428,6 +429,22 @@ func TestFlagOptionsLeavesStdinToFlags(t *testing.T) {
 			require.NoError(t, err)
 			require.Empty(t, left)
 		})
+	}
+}
+
+// closeFiles closes the files in what embedFiles returned. On Windows, an open file can't be deleted.
+func closeFiles(embedded any) {
+	switch embedded := embedded.(type) {
+	case io.Closer:
+		embedded.Close()
+	case map[string]any:
+		for _, value := range embedded {
+			closeFiles(value)
+		}
+	case []any:
+		for _, value := range embedded {
+			closeFiles(value)
+		}
 	}
 }
 

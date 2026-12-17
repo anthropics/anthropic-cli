@@ -159,6 +159,10 @@ func TestSaveDownload(t *testing.T) {
 		"directory traversal": {`attachment; filename="../../../etc/passwd"`, `^passwd$`, `^passwd-\d+\.\w+$`},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && name == "control sequences" {
+				// The backslashes of the escapes separate folders there.
+				test.first, test.second = `^ab\.bin$`, `^ab-\d+\.bin$`
+			}
 			t.Chdir(t.TempDir())
 			resp := &http.Response{Header: http.Header{"Content-Disposition": []string{test.header}}}
 
@@ -337,8 +341,11 @@ func openTerminal(t *testing.T) *os.File {
 		t.Skipf("no pty available: %v", err)
 	}
 	t.Cleanup(func() { pty.Close() })
+	openOtherEnd(t, pty)
 	return pty
 }
+
+var openOtherEnd = func(t *testing.T, pty *os.File) {}
 
 // showToFile runs ShowJSON with a file as Stdout, so that what it writes can be read back.
 func showToFile(t *testing.T, res gjson.Result, opts ShowJSONOpts) string {
@@ -1022,6 +1029,7 @@ func TestShowJSONIterator(t *testing.T) {
 		err = ShowJSONIterator(iter, -1, ShowJSONOpts{Format: "raw", Stdout: w})
 
 		require.NoError(t, err)
+		require.ErrorIs(t, ShowJSONIterator(&failedIterator{}, -1, ShowJSONOpts{Format: "raw", Stdout: w}), errFailedIterator)
 	})
 }
 

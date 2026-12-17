@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -42,7 +43,7 @@ func TestFilesDownload(t *testing.T) {
 			"files", "download",
 			"--file-id", "file_id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
-			"--output", "/dev/null",
+			"--output", os.DevNull,
 		)
 	})
 }

@@ -24,6 +24,11 @@ func main() {
 	}
 
 	if err := app.Run(context.Background(), os.Args); err != nil {
+		// Elsewhere SIGPIPE has ended the program by now, but Windows has no such signal.
+		if cmd.IsStdoutClosed(err) {
+			return
+		}
+
 		exitCode := 1
 
 		// Check if error has a custom exit code

@@ -3,7 +3,9 @@
 package cmd
 
 import (
+	"errors"
 	"os"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -17,4 +19,8 @@ func isPipedDataAvailableOSSpecific() bool {
 	fds := []unix.PollFd{{Fd: int32(os.Stdin.Fd()), Events: unix.POLLIN}}
 	n, _ := unix.Poll(fds, 10 /* ms */)
 	return n > 0
+}
+
+func isBrokenPipe(err error) bool {
+	return errors.Is(err, syscall.EPIPE)
 }

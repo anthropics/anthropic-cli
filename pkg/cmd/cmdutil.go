@@ -555,10 +555,16 @@ func dieOfInterrupt() error {
 func streamToStdout(stdout *os.File, generateOutput func(w *os.File) error) error {
 	signal.Ignore(syscall.SIGPIPE)
 	err := generateOutput(stdout)
-	if err != nil && strings.Contains(err.Error(), "broken pipe") {
+	if isBrokenPipe(err) {
 		return nil
 	}
 	return err
+}
+
+// IsStdoutClosed reports whether a command failed because the reader of its output had left, like the one in `| head`.
+func IsStdoutClosed(err error) bool {
+	var pathErr *os.PathError
+	return errors.As(err, &pathErr) && pathErr.Path == os.Stdout.Name() && isBrokenPipe(err)
 }
 
 // writeBinaryResponse writes a binary response to stdout or a file.
@@ -901,9 +907,11 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		if isEmpty && iter.Err() == nil && strings.EqualFold(opts.Format, "yaml") && !opts.RawOutput {
 			output = []byte("[]\n")
 		}
-		_, err := opts.Stdout.Write(output)
-		if err != nil {
-			return err
+		// On Windows, writing nothing to a closed pipe fails too, which would hide the iterator's error.
+		if len(output) > 0 {
+			if _, err := opts.Stdout.Write(output); err != nil {
+				return err
+			}
 		}
 
 		return iter.Err()

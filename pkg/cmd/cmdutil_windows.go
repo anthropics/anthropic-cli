@@ -3,9 +3,12 @@
 package cmd
 
 import (
+	"errors"
 	"os"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var (
@@ -26,4 +29,8 @@ func isPipedDataAvailableOSSpecific() bool {
 		0,
 	)
 	return r != 0 && available > 0
+}
+
+func isBrokenPipe(err error) bool {
+	return errors.Is(err, windows.ERROR_BROKEN_PIPE) || errors.Is(err, windows.ERROR_NO_DATA)
 }
