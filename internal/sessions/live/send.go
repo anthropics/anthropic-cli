@@ -42,6 +42,14 @@ func (c *Conn) Confirm(ctx context.Context, toolUseID string, allow bool, denyMe
 		ev.OfUserToolConfirmation.DenyMessage = anthropic.String(denyMessage)
 	}
 	placeholder := localEvent("local:confirm:"+toolUseID, ev.OfUserToolConfirmation)
+	if c.isSkillRead(toolUseID) {
+		ev = anthropic.BetaManagedAgentsEventParamsUnion{
+			OfUserMCPSkillConfirmation: &anthropic.BetaManagedAgentsUserMCPSkillConfirmationEventParams{
+				MCPSkillReadID: toolUseID,
+				Decision:       skillDecision(allow, ev.OfUserToolConfirmation.DenyMessage),
+			},
+		}
+	}
 	c.ingest(placeholder)
 	echoes, err := c.post(ctx, ev)
 	// Echo before retracting the placeholder, so there is no gap.

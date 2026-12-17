@@ -12,7 +12,8 @@
 // conn.go holds the Conn, its consumer contract and the sources it follows,
 // api.go the API calls on each platform, follow.go the loop that keeps it
 // attached, order.go the display order, preview.go the streaming previews,
-// send.go the writes, and threads.go the multi-thread fan-out.
+// send.go the writes, skills.go the skill reads, and threads.go the
+// multi-thread fan-out.
 package live
 
 import (
@@ -209,6 +210,7 @@ func (c *Conn) Close() {
 // final: re-deliveries (backfill, stream and catch-up overlap by design) and
 // late previews or Send echoes for its id are dropped.
 func (c *Conn) ingest(ev Event) {
+	ev = skillAsToolEvent(ev)
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	if c.closed {

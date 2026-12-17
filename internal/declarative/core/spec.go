@@ -108,6 +108,7 @@ type Field struct {
 	// most telling first, so a plan can pair elements up before diffing them.
 	// Unset means id, then name; position is always the last resort.
 	MatchBy []string
+	Resolve func(want, got map[string]any) map[string]any
 
 	// Metadata marks a string-to-string bag the server patches key by key, so
 	// core sends null for keys the file no longer declares.

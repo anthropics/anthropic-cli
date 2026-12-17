@@ -113,7 +113,7 @@ var betaSessionsEventsSend = requestflag.WithInnerFlags(cli.Command{
 	"event": {
 		&requestflag.InnerFlag[string]{
 			Name:       "event.type",
-			Usage:      `Allowed values: "user.message", "user.interrupt", "user.tool_confirmation", "user.custom_tool_result", "user.define_outcome", "user.tool_result", "system.message".`,
+			Usage:      `Allowed values: "user.message", "user.interrupt", "user.tool_confirmation", "user.custom_tool_result", "user.define_outcome", "user.tool_result", "system.message", "user.mcp_skill_confirmation".`,
 			InnerField: "type",
 		},
 		&requestflag.InnerFlag[any]{
@@ -124,6 +124,11 @@ var betaSessionsEventsSend = requestflag.WithInnerFlags(cli.Command{
 			Name:       "event.custom-tool-use-id",
 			Usage:      "The id of the `agent.custom_tool_use` event this result corresponds to. A `session.status_idle` [event's](https://platform.claude.com/docs/en/api/beta/sessions/events/list#beta_managed_agents_session_requires_action.event_ids) `stop_reason.event_ids` field can also list the id, but that event can come much later, or never.",
 			InnerField: "custom_tool_use_id",
+		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "event.decision",
+			Usage:      "Whether to allow or deny the read.",
+			InnerField: "decision",
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "event.deny-message",
@@ -144,6 +149,11 @@ var betaSessionsEventsSend = requestflag.WithInnerFlags(cli.Command{
 			Name:       "event.max-iterations",
 			Usage:      "Eval→revision cycles before giving up. Default 3, max 20.",
 			InnerField: "max_iterations",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "event.mcp-skill-read-id",
+			Usage:      "The id of the `agent.mcp_skill_read` event this confirmation answers. That event has `evaluated_permission` `ask`.",
+			InnerField: "mcp_skill_read_id",
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "event.result",
