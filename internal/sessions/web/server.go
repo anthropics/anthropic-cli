@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 // server is the viewer's HTTP handler. GET / trades a one-time boot code for
@@ -28,7 +30,7 @@ type server struct {
 	bootMu    sync.Mutex
 	bootCodes map[string]time.Time // unspent code → expiry
 
-	redirectFile string // carries the first boot code to the browser; "" with no browser to open
+	redirectDir *securefs.OwnedRoot // its page carries the first boot code to the browser; nil with no browser to open
 }
 
 func newServer(session Session, page []byte, host, consoleURL string) *server {

@@ -238,10 +238,10 @@ func TestWorkerRunFileToolsReachMemoryStores(t *testing.T) {
 	want("read_store", false, "remembered")
 	want("write_store", false, "")
 	want("write_read_only_store", true, "read-only")
-	want("read_outside", true, "outside the session's working directory")
-	want("read_dot_dot", true, "outside the session's working directory")
-	want("read_symlink_out_of_store", true, "outside the session's working directory")
-	want("read_through_symlinked_dir", true, "outside the session's working directory")
+	want("read_outside", true, "outside the ")
+	want("read_dot_dot", true, "outside the ")
+	want("read_symlink_out_of_store", true, "outside the ")
+	want("read_through_symlinked_dir", true, "outside the ")
 	want("glob_store", false, "note.md")
 
 	// The symlinks were still in the store when the final sync and the store

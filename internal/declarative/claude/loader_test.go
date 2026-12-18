@@ -2,7 +2,10 @@ package claude
 
 import (
 	"context"
+	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
@@ -73,6 +76,46 @@ func TestGlobExpandsToSkillDirectoriesOnly(t *testing.T) {
 	assert.Equal(t, "custom", skills[0].(map[string]any)["type"])
 	assert.Equal(t, "custom", skills[1].(map[string]any)["type"])
 	assert.Equal(t, map[string]any{"type": "anthropic", "skill_id": "xlsx"}, skills[2])
+}
+
+func TestALinkedDirectoryIsNotWalked(t *testing.T) {
+	root := writeTree(t, map[string]string{"v2/agents/a.md": "---\nmodel: m\n---\na\n"})
+	v2, latest := filepath.Join(root, "v2"), filepath.Join(root, "latest")
+	if err := os.Symlink("v2", latest); err != nil {
+		t.Skip("no symlinks here")
+	}
+	l := core.NewLoader(Registry(), root, nil)
+	require.NoError(t, l.Add(context.Background(), []string{v2, latest}))
+	assert.Equal(t, []string{"./v2/agents/a.md"}, slices.Collect(maps.Keys(l.Sources())))
+
+	t.Chdir(latest)
+	require.NoError(t, l.Add(context.Background(), []string{"."}))
+	assert.Len(t, l.Sources(), 1)
+
+	found, err := core.NewLoader(Registry(), latest, nil).Discover(latest)
+	require.NoError(t, err)
+	assert.Empty(t, found)
+}
+
+func TestASkillThatLinksElsewhereIsRefused(t *testing.T) {
+	elsewhere := refFixture(t)
+	for _, tc := range []struct{ link, target string }{
+		{"skills/s", filepath.Join(elsewhere, "skills/changelog")},
+		{"skills/s", "changelog"},
+		{"skills/s/SKILL.md", filepath.Join(elsewhere, "skills/changelog/SKILL.md")},
+	} {
+		root := refFixture(t)
+		link := filepath.Join(root, tc.link)
+		require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o755))
+		if err := os.Symlink(tc.target, link); err != nil {
+			t.Skip("no symlinks here")
+		}
+		for _, path := range []string{"skills/s", "agents/code-reviewer.md"} {
+			l := core.NewLoader(Registry(), root, nil)
+			assert.Error(t, l.Add(context.Background(), []string{filepath.Join(root, path)}), tc)
+			assert.NotContains(t, l.Sources(), "./skills/s", tc)
+		}
+	}
 }
 
 func TestTopoOrderPlacesDependenciesFirst(t *testing.T) {

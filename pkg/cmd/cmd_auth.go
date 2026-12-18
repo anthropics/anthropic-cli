@@ -18,12 +18,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
-	"runtime"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
+	"github.com/anthropics/anthropic-cli/v2/internal/secureprocess"
 	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
 	"github.com/urfave/cli/v3"
@@ -195,12 +196,12 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	// `auth login` writes configs/<profile>.json only when the profile doesn't
 	// exist yet. Re-login on an existing profile produces credentials only —
 	// the config is user-authored intent and login mustn't rewrite it.
-	// TOCTOU: another process could create the profile between this stat and
+	// TOCTOU: another process could create the profile between this read and
 	// the SaveProfile call below (after the network round-trip). Accepted —
 	// `auth login` is interactive and not expected to run concurrently against
 	// the same profile; the race window is bounded by user approval latency.
-	_, statErr := os.Stat(config.ProfilePath(dir, profile))
-	bootstrapping := errors.Is(statErr, fs.ErrNotExist)
+	_, profileErr := readTrustedFile(config.ProfilePath(dir, profile), securefs.ReadUncheckedFile)
+	bootstrapping := errors.Is(profileErr, fs.ErrNotExist)
 	if !bootstrapping && c.Root().String("profile") != "" && c.String("console-url") == "" {
 		// The variable still applies to a new profile, which saves it, and with a
 		// Console URL, which must be for the same deployment.
@@ -529,7 +530,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	//   - profile came from active_config / "default" → only write
 	//     active_config when none exists yet (don't retarget by accident).
 	prevActive := ""
-	if data, err := os.ReadFile(config.ActiveConfigPath(dir)); err == nil {
+	if data, err := readTrustedFile(config.ActiveConfigPath(dir), securefs.ReadUncheckedFile); err == nil {
 		prevActive = strings.TrimSpace(string(data))
 	}
 	wantActivate := profileIsExplicit(c) || prevActive == ""
@@ -581,6 +582,11 @@ func authLogout(ctx context.Context, c *cli.Command) error {
 	dir := config.DefaultDir()
 	if c.Bool("all") {
 		revokeAllTokens(ctx, dir)
+		trusted, err := securefs.Trust(dir)
+		if err != nil {
+			return err
+		}
+		root := securefs.RootAt(trusted, securefs.OwnerOnly)
 		// Remove only what we own, never RemoveAll(dir) — DefaultDir() respects
 		// ANTHROPIC_CONFIG_DIR, so a misconfigured env var pointing at $HOME
 		// would otherwise be catastrophic.
@@ -589,7 +595,7 @@ func authLogout(ctx context.Context, c *cli.Command) error {
 			config.CredentialsDir(dir),
 			config.ActiveConfigPath(dir),
 		} {
-			if err := os.RemoveAll(p); err != nil && !os.IsNotExist(err) {
+			if err := root.RemoveTree(filepath.Base(p)); err != nil {
 				return err
 			}
 		}
@@ -604,9 +610,12 @@ func authLogout(ctx context.Context, c *cli.Command) error {
 	// re-prompting. To switch org without editing the profile, pass
 	// `ant auth login --organization-id <id>`; to change the profile's binding,
 	// use `ant profile set organization_id <id>`.
-	path := config.ProfileCredentialsPath(dir, profile)
-	if err := os.Remove(path); err != nil {
-		if os.IsNotExist(err) {
+	credentials, err := securefs.Trust(config.CredentialsDir(dir))
+	if err != nil {
+		return err
+	}
+	if err := securefs.RootAt(credentials, securefs.OwnerOnly).Remove(profile + ".json"); err != nil {
+		if errors.Is(err, securefs.NotFound) {
 			fmt.Fprintf(os.Stderr, "Not logged in (profile %q).\n", profile)
 			return nil
 		}
@@ -664,7 +673,7 @@ func resolveCredentialsPath(cfg *config.Config, dir, profile string) string {
 // it read from alongside the parsed contents.
 func readCredentials(cfg *config.Config, dir, profile string) (storedCredentials, string, error) {
 	credsPath := resolveCredentialsPath(cfg, dir, profile)
-	data, err := os.ReadFile(credsPath)
+	data, err := readTrustedFile(credsPath, securefs.ReadSecretFile)
 	if err != nil {
 		return storedCredentials{}, credsPath, err
 	}
@@ -720,6 +729,7 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	// claim the slot — it fails loudly at request time instead. The warning
 	// below surfaces that state explicitly.
 	profileExplicit := profileIsExplicit(c)
+	profileChosen := profileTokenPresent || credsErr != nil && !os.IsNotExist(credsErr)
 	credWinner := 0
 	switch {
 	case apiKeySet:
@@ -728,7 +738,7 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		credWinner = 2
 	case requireNamedProfile(c) != nil:
 		// Requests fail, whatever else is configured.
-	case profileTokenPresent && profileExplicit:
+	case profileChosen && profileExplicit:
 		credWinner = 3
 	case fedReady:
 		credWinner = 4
@@ -740,7 +750,7 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		credWinner = 7
 	case br.AnySet():
 		credWinner = 8
-	case profileTokenPresent:
+	case profileChosen:
 		credWinner = 9
 	}
 
@@ -775,8 +785,8 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		fmt.Fprintf(out, "  (profile config unreadable: %v)\n", cfgErr)
 	case credWinner == 0 && cfgErr == nil && cfg != nil && credsErr != nil && os.IsNotExist(credsErr):
 		fmt.Fprintf(out, "  (profile %q configured but not logged in — run `ant auth login`)\n", profile)
-	case credWinner == 0 && cfgErr == nil && cfg != nil && credsErr != nil:
-		fmt.Fprintf(out, "  (credentials unreadable: %v)\n", credsErr)
+	case credsErr != nil && !os.IsNotExist(credsErr):
+		fmt.Fprintf(out, "  (credentials unreadable: %s)\n", termsafe.Escape(credsErr.Error()))
 	case credWinner == 0:
 		fmt.Fprintln(out, "  (no credential configured — set ANTHROPIC_API_KEY or run `ant auth login`)")
 	}
@@ -1122,7 +1132,8 @@ func activeProfileWithSource(c *cli.Command, dir string) (profile, source string
 		return p, explicitSrc
 	}
 	activePath := config.ActiveConfigPath(dir)
-	if data, err := os.ReadFile(activePath); err == nil {
+	// Not checked: a refusal would quietly switch to the default profile.
+	if data, err := readTrustedFile(activePath, securefs.ReadUncheckedFile); err == nil {
 		if p := strings.TrimSpace(string(data)); p != "" {
 			return p, "from active_config file"
 		}
@@ -1284,7 +1295,7 @@ func authPrintCredentials(ctx context.Context, c *cli.Command) error {
 // print-credentials emits).
 func readFullCredentials(cfg *config.Config, dir, profile string) (config.Credentials, string, error) {
 	credsPath := resolveCredentialsPath(cfg, dir, profile)
-	data, err := os.ReadFile(credsPath)
+	data, err := readTrustedFile(credsPath, securefs.ReadSecretFile)
 	if err != nil {
 		return config.Credentials{}, credsPath, err
 	}
@@ -1735,19 +1746,18 @@ var stdin io.Reader = os.Stdin
 // openBrowser is a var so tests can stub the browser launch when exercising
 // the default (non --no-browser) login path.
 var openBrowser = func(url string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", url)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	default:
-		cmd = exec.Command("xdg-open", url)
+	return secureprocess.OpenURL(url, secureprocess.HostWithout(ownVariables, nil))
+}
+
+// readTrustedFile fails with fs.ErrNotExist if there is no file.
+func readTrustedFile(path string, read func(securefs.TrustedPath) (data []byte, found bool, err error)) ([]byte, error) {
+	trusted, err := securefs.Trust(path)
+	if err != nil {
+		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		return err
+	data, found, err := read(trusted)
+	if err == nil && !found {
+		err = &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
 	}
-	// Reap the child so it doesn't linger as a zombie until process exit.
-	go func() { _ = cmd.Wait() }()
-	return nil
+	return data, err
 }

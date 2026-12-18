@@ -110,6 +110,7 @@ func TestAuthLogoutRevokesTokens(t *testing.T) {
 	seedLogin(t, dir, "work", srv.URL, "client-work", config.Credentials{
 		AccessToken: logoutAccessToken, RefreshToken: logoutRefreshToken,
 	})
+	require.NoError(t, os.Chmod(config.ProfileCredentialsPath(dir, "work"), 0o644))
 
 	stderr := runLogout(t, "--profile", "work")
 
@@ -279,9 +280,9 @@ func TestAuthLogoutRevokeWarningEscapesControlCharacters(t *testing.T) {
 	dir := logoutDir(t)
 	require.NoError(t, os.MkdirAll(config.ProfileCredentialsPath(dir, "a\x1bb"), 0o700))
 
-	stderr := runLogout(t, "--profile", "a\x1bb")
+	stderr := captureStderr(t, func() { revokeProfileTokens(t.Context(), dir, "a\x1bb") })
 
-	assert.Contains(t, stderr, `a\x1bb.json`)
+	assert.Contains(t, stderr, `profile "a\x1bb"`)
 	assert.NotContains(t, stderr, "\x1b")
 }
 

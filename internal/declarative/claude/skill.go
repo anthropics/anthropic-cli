@@ -6,10 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"mime"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -17,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 // skillFileName is the file that marks a directory as a skill.
@@ -24,20 +23,21 @@ const skillFileName = "SKILL.md"
 
 // loadSkillDir reads a skill directory: its request body and its bundle.
 func loadSkillDir(dir string) (map[string]any, core.Payload, error) {
-	skillMD := filepath.Join(dir, skillFileName)
-	content, err := os.ReadFile(skillMD)
+	files, err := collectSkillFiles(dir)
 	if err != nil {
 		return nil, nil, err
 	}
+	manifest := files[slices.IndexFunc(files, func(f skillFile) bool { return f.RelPath == skillFileName })]
+	content, err := manifest.Read()
+	if err != nil {
+		return nil, nil, err
+	}
+	skillMD := filepath.Join(dir, skillFileName)
 	front, err := skillFrontmatter(content)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s %w", skillMD, err)
 	}
 	fields, err := core.ParseYAMLMap(front, skillMD+" frontmatter")
-	if err != nil {
-		return nil, nil, err
-	}
-	files, err := collectSkillFiles(dir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -149,15 +149,11 @@ func (b *skillBundle) Fingerprint() (string, error) {
 	fmt.Fprintf(h, "dir:%s\x00title:%s\x00", b.UploadDir, b.DisplayName)
 	for _, f := range b.Files {
 		fmt.Fprintf(h, "path:%s\x00size:%d\x00", f.RelPath, f.Size)
-		fh, err := os.Open(f.AbsPath)
+		data, err := f.Read()
 		if err != nil {
 			return "", err
 		}
-		_, err = io.Copy(h, fh)
-		fh.Close()
-		if err != nil {
-			return "", err
-		}
+		h.Write(data)
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))[:32], nil
@@ -175,10 +171,19 @@ func (b *skillBundle) Describe() string {
 type skillFile struct {
 	// RelPath is the slash-separated path within the skill directory.
 	RelPath string
-	// AbsPath is where to read it from.
-	AbsPath string
 	// Size is the file's length in bytes; it is hashed alongside RelPath.
 	Size int64
+
+	root *securefs.Root
+}
+
+// Read returns the file's content.
+func (f skillFile) Read() ([]byte, error) {
+	data, found, err := f.root.Read(f.RelPath, securefs.AtMost(maxSkillFileSize))
+	if err == nil && !found {
+		err = fmt.Errorf("%s: %w", f.RelPath, fs.ErrNotExist)
+	}
+	return data, err
 }
 
 // UploadName is the multipart filename the API sees. The server reconstructs
@@ -222,54 +227,38 @@ func collectSkillFiles(dir string) ([]skillFile, error) {
 	var files []skillFile
 	var total int64
 
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		name := d.Name()
-		if p != dir && (strings.HasPrefix(name, ".") || (d.IsDir() && bundleSkipDirs[name])) {
+	trusted, err := securefs.Trust(dir)
+	if err != nil {
+		return nil, err
+	}
+	root := securefs.RootAt(trusted, securefs.OwnerOnly)
+	err = root.Walk("", securefs.SkipUnlistableNames, securefs.NoLimit(), securefs.NoLimit(), func(entry securefs.Entry) error {
+		name := path.Base(entry.Path)
+		if strings.HasPrefix(name, ".") || (entry.Kind == securefs.KindDir && bundleSkipDirs[name]) {
 			// Dotfiles (.git, .DS_Store, .gitignore) and tooling directories
 			// are not skill content; uploading them is noise at best.
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
+			return fs.SkipDir
 		}
-		if d.IsDir() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
+		if entry.Kind != securefs.KindFile {
 			// Symlinks would let a skill bundle reach outside its directory.
 			return nil
 		}
-		if info.Size() > maxSkillFileSize {
+		if entry.Size > maxSkillFileSize {
 			return fmt.Errorf("%s is %s, over the %d MiB per-file limit",
-				p, humanSize(info.Size()), maxSkillFileSize>>20)
+				entry.Path, humanSize(entry.Size), maxSkillFileSize>>20)
 		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		total += info.Size()
+		total += entry.Size
 		if total > maxSkillTotalSize {
-			return fmt.Errorf("skill directory %s exceeds the %d MiB total limit", dir, maxSkillTotalSize>>20)
+			return fmt.Errorf("the files exceed the %d MiB total limit", maxSkillTotalSize>>20)
 		}
-		files = append(files, skillFile{
-			RelPath: filepath.ToSlash(rel),
-			AbsPath: p,
-			Size:    info.Size(),
-		})
+		files = append(files, skillFile{RelPath: entry.Path, Size: entry.Size, root: root})
 		if len(files) > maxSkillFiles {
-			return fmt.Errorf("skill directory %s holds more than %d files", dir, maxSkillFiles)
+			return fmt.Errorf("there are more than %d files", maxSkillFiles)
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("skill directory %s: %w", dir, err)
 	}
 
 	sort.Slice(files, func(i, j int) bool { return files[i].RelPath < files[j].RelPath })

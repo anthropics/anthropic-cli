@@ -14,7 +14,7 @@ import (
 
 var betaBedrockSessionsEventsList = cli.Command{
 	Name:    "list",
-	Usage:   "List Events",
+	Usage:   "Lists the session's events. The result of a built-in tool call can be a\n`user.tool_result` event or an `agent.tool_result` event, so handle both.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -79,7 +79,7 @@ var betaBedrockSessionsEventsList = cli.Command{
 
 var betaBedrockSessionsEventsSend = requestflag.WithInnerFlags(cli.Command{
 	Name:    "send",
-	Usage:   "Sends events to the session. Unless it holds only `user.interrupt` events, the\nrequest starts the session's sandbox if none is running. In a session that has\nan `s3_mount` or `s3_object` resource, the request does not wait for the\nsandbox: if the sandbox does not start, the request still succeeds. In such a\nsession, `session.error` events report a failed mount or copy, or a\n`working_directory` that cannot be created, and can report other causes.\nMessages the session accepted are kept if the sandbox does not start, so do not\nsend them again. In a session with no S3 resource and no S3 skills folder, the\nrequest can wait for the sandbox and fail if it does not start.",
+	Usage:   "Sends events to the session. Unless it holds only `user.interrupt` events, the\nrequest tries to start the session's sandbox if none is running. In a session\nthat has an `s3_mount` or `s3_object` resource, the request does not wait for\nthe sandbox: if the sandbox does not start, the request still succeeds. In such\na session, `session.error` events report a failed mount or copy, or a\n`working_directory` that cannot be created, and can report other causes.\nMessages the session accepted are kept if the sandbox does not start, so do not\nsend them again. In a session with no S3 resource and no S3 skills folder, the\nrequest can wait for the sandbox and fail if it does not start.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -158,7 +158,7 @@ var betaBedrockSessionsEventsSend = requestflag.WithInnerFlags(cli.Command{
 
 var betaBedrockSessionsEventsStream = cli.Command{
 	Name:    "stream",
-	Usage:   "Stream Events",
+	Usage:   "Streams the session's events. The result of a built-in tool call can be a\n`user.tool_result` event or an `agent.tool_result` event, so handle both.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -98,11 +97,11 @@ func (l *Loader) readSource(abs string, mode loadMode) (*Source, error) {
 	if dir, ok := l.registry.schema.ResourceDirOf(abs); ok {
 		return l.readDirSource(dir)
 	}
-	info, err := os.Stat(abs)
+	dir, err := isDir(abs)
 	if err != nil {
 		return nil, err
 	}
-	if info.IsDir() {
+	if dir {
 		// Walking a directory for the resources inside it happens in walkDir,
 		// before we get here.
 		return nil, fmt.Errorf("%s is a directory but declares no resource", l.keyFor(abs))
@@ -137,6 +136,9 @@ func (l *Loader) readDirSource(absDir string) (*Source, error) {
 	if _, ok := l.registry.schema.IsResourceDir(absDir); !ok {
 		return nil, fmt.Errorf("%s is a directory but declares no resource", l.keyFor(absDir))
 	}
+	if isLink(absDir) {
+		return nil, fmt.Errorf("%s is a link; name the directory that it leads to instead", absDir)
+	}
 	kind, body, payload, err := l.registry.schema.LoadDir(absDir)
 	if err != nil {
 		return nil, err
@@ -154,7 +156,7 @@ func (l *Loader) readDirSource(absDir string) (*Source, error) {
 // unreachable; everything else is recorded on the Candidate for classify and
 // the builders to judge.
 func (l *Loader) open(abs string) (*Candidate, error) {
-	content, err := os.ReadFile(abs)
+	content, err := readFile(abs)
 	if err != nil {
 		return nil, err
 	}

@@ -7,12 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
+	"math/rand/v2"
 	"mime"
 	"net/http"
 	"net/http/httputil"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,9 @@ import (
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/pretty"
 	"github.com/urfave/cli/v3"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
+	"github.com/anthropics/anthropic-cli/v2/internal/secureprocess"
 )
 
 var OutputFormats = []string{"auto", "explore", "json", "jsonl", "pretty", "raw", "yaml"}
@@ -359,7 +363,8 @@ func loadProfileIfUsable(cmd *cli.Command) (*config.Config, bool) {
 		if credsPath == "" {
 			return nil, explicit
 		}
-		if _, err := os.Stat(credsPath); err != nil {
+		creds, err := readTrustedFile(credsPath, securefs.ReadUncheckedFile)
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil, explicit
 		}
 		// Belt-and-suspenders: profiles written before bootstrap always wrote
@@ -373,7 +378,7 @@ func loadProfileIfUsable(cmd *cli.Command) (*config.Config, bool) {
 		// back-compat shim. config.LoadProfile returns a fresh pointer per
 		// call, so mutating the returned struct here doesn't leak across
 		// callers.
-		if cfg.AuthenticationInfo.UserOAuth != nil && cfg.AuthenticationInfo.UserOAuth.ClientID == "" && credentialsCanRefresh(credsPath) {
+		if cfg.AuthenticationInfo.UserOAuth != nil && cfg.AuthenticationInfo.UserOAuth.ClientID == "" && credentialsCanRefresh(creds) {
 			cfg.AuthenticationInfo.UserOAuth.ClientID = oauthClientIDProd
 			clientIDDefaultedOnce.Do(func() {
 				fmt.Fprintln(os.Stderr,
@@ -387,11 +392,7 @@ func loadProfileIfUsable(cmd *cli.Command) (*config.Config, bool) {
 // credentialsCanRefresh reports whether the profile's credentials file holds
 // a refresh_token. Unreadable or malformed files say yes so the legacy
 // defaulting path (and its clearer downstream errors) still runs.
-func credentialsCanRefresh(path string) bool {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return true
-	}
+func credentialsCanRefresh(raw []byte) bool {
 	var cred struct {
 		RefreshToken string `json:"refresh_token"`
 	}
@@ -507,47 +508,7 @@ func streamOutput(label string, stdout *os.File, generateOutput func(w *os.File)
 		return streamToStdout(stdout, generateOutput)
 	}
 
-	// When streaming output on Unix-like systems, there's a special trick involving creating two socket pairs
-	// that we prefer because it supports small buffer sizes which results in less pagination per buffer. The
-	// constructs needed to run it don't exist on Windows builds, so we have this function broken up into
-	// OS-specific files with conditional build comments. Under Windows (and in case our fancy constructs fail
-	// on Unix), we fall back to using pipes (`streamToPagerWithPipe`), which are OS agnostic.
-	//
-	// Defined in either cmdutil_unix.go or cmdutil_windows.go.
-	return streamOutputOSSpecific(label, generateOutput)
-}
-
-func streamToPagerWithPipe(label string, generateOutput func(w *os.File) error) error {
-	r, w, err := os.Pipe()
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	defer w.Close()
-
-	pagerProgram := os.Getenv("PAGER")
-	if pagerProgram == "" {
-		pagerProgram = "less"
-	}
-
-	cmd := exec.Command(pagerProgram)
-	cmd.Stdin = r
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Env = append(os.Environ(),
-		"LESS=-X -r -P "+label,
-		"MORE=-r -P "+label,
-	)
-
-	if err := cmd.Start(); err != nil {
-		return streamToStdout(os.Stdout, generateOutput)
-	}
-
-	if err := r.Close(); err != nil {
-		return err
-	}
-
-	return feedPager(w, generateOutput, cmd.Wait)
+	return streamToPager(label, generateOutput)
 }
 
 // feedPager returns once the pager has exited, so that it never shares the terminal with the user's shell.
@@ -585,7 +546,7 @@ func feedPager(input *os.File, generateOutput func(w *os.File) error, wait func(
 
 // dieOfInterrupt raises the signal again, because a shell loop around the command goes on after a mere exit code.
 func dieOfInterrupt() error {
-	if self, err := os.FindProcess(os.Getpid()); err == nil && self.Signal(os.Interrupt) == nil {
+	if secureprocess.InterruptSelf() == nil {
 		time.Sleep(time.Second) // The signal arrives asynchronously.
 	}
 	return cli.Exit("", 130)
@@ -594,10 +555,16 @@ func dieOfInterrupt() error {
 func streamToStdout(stdout *os.File, generateOutput func(w *os.File) error) error {
 	signal.Ignore(syscall.SIGPIPE)
 	err := generateOutput(stdout)
-	if err != nil && strings.Contains(err.Error(), "broken pipe") {
+	if isBrokenPipe(err) {
 		return nil
 	}
 	return err
+}
+
+// IsStdoutClosed reports whether a command failed because the reader of its output had left, like the one in `| head`.
+func IsStdoutClosed(err error) bool {
+	var pathErr *os.PathError
+	return errors.As(err, &pathErr) && pathErr.Path == os.Stdout.Name() && isBrokenPipe(err)
 }
 
 // writeBinaryResponse writes a binary response to stdout or a file.
@@ -621,48 +588,53 @@ func writeBinaryResponse(response *http.Response, stdout io.Writer, outfile stri
 
 		// If response has a suggested filename in the content-disposition
 		// header, then use that (with an optional suffix to ensure uniqueness):
-		file, err := createDownloadFile(response, body)
+		filename, err := saveDownload(response, body)
 		if err != nil {
 			return "", err
 		}
-		defer file.Close()
-		if _, err := file.Write(body); err != nil {
+		return fmt.Sprintf("Wrote output to: %s", filename), nil
+	default:
+		path, err := securefs.Trust(outfile)
+		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Wrote output to: %s", file.Name()), nil
-	default:
-		if err := os.WriteFile(outfile, body, 0644); err != nil {
+		if err := securefs.WriteDownloadFile(path, bytes.NewReader(body), securefs.ReplaceExisting); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("Wrote output to: %s", outfile), nil
 	}
 }
 
-// Return a writable file handle to a new file, which attempts to choose a good filename
-// based on the Content-Disposition header or sniffing the MIME filetype of the response.
-func createDownloadFile(response *http.Response, data []byte) (*os.File, error) {
+// saveDownload writes the data to a new file in the working directory and returns the file's name, which comes from the
+// Content-Disposition header or from sniffing the MIME filetype of the response.
+func saveDownload(response *http.Response, data []byte) (string, error) {
+	dir, err := securefs.Trust(".")
+	if err != nil {
+		return "", err
+	}
+	save := func(name string) error {
+		path, err := dir.Child(name)
+		if err != nil {
+			return err
+		}
+		return securefs.WriteDownloadFile(path, bytes.NewReader(data), securefs.RefuseExisting)
+	}
+
 	filename := "file"
-	// If the header provided an output filename, use that
-	disp := response.Header.Get("Content-Disposition")
-	_, params, err := mime.ParseMediaType(disp)
-	if err == nil {
-		if dispFilename, ok := params["filename"]; ok {
-			filename = downloadFilename(dispFilename)
-			// Try to create the file with exclusive flag to avoid race conditions
-			file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-			if err == nil {
-				return file, nil
-			}
+	_, params, err := mime.ParseMediaType(response.Header.Get("Content-Disposition"))
+	if err == nil && params["filename"] != "" {
+		filename = downloadFilename(params["filename"])
+		if save(filename) == nil {
+			return filename, nil
 		}
 	}
 
-	// If file already exists, create a unique filename using CreateTemp
 	ext := filepath.Ext(filename)
 	if ext == "" {
 		ext = guessExtension(data)
 	}
-	base := strings.TrimSuffix(filename, ext)
-	return os.CreateTemp(".", base+"-*"+ext)
+	filename = fmt.Sprintf("%s-%d%s", strings.TrimSuffix(filename, ext), rand.Uint32(), ext)
+	return filename, save(filename)
 }
 
 func guessExtension(data []byte) string {
@@ -935,9 +907,11 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 		if isEmpty && iter.Err() == nil && strings.EqualFold(opts.Format, "yaml") && !opts.RawOutput {
 			output = []byte("[]\n")
 		}
-		_, err := opts.Stdout.Write(output)
-		if err != nil {
-			return err
+		// On Windows, writing nothing to a closed pipe fails too, which would hide the iterator's error.
+		if len(output) > 0 {
+			if _, err := opts.Stdout.Write(output); err != nil {
+				return err
+			}
 		}
 
 		return iter.Err()

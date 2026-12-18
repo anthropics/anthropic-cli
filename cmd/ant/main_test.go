@@ -15,6 +15,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
@@ -31,6 +32,13 @@ func TestMain(m *testing.M) {
 		_ = apierr.UnmarshalJSON([]byte(body))
 		err := fmt.Errorf(os.Getenv("TEST_API_ERROR_FORMAT"), apierr)
 		cmd.Command.Action = func(context.Context, *cli.Command) error { return err }
+		main()
+		return
+	}
+	if body, ok := os.LookupEnv("TEST_RESPONSE_BODY"); ok {
+		cmd.Command.Action = func(context.Context, *cli.Command) error {
+			return cmd.ShowJSON(gjson.Parse(body), cmd.ShowJSONOpts{Format: "raw"})
+		}
 		main()
 		return
 	}
@@ -102,4 +110,23 @@ func TestTransformedErrorWithoutTheField(t *testing.T) {
 	stdout, stderr, _ := runMain(t, http.StatusTooManyRequests, `{"error":{}}`, "%w", "--format-error", "json", "--transform-error", "error.message")
 
 	assert.Contains(t, stdout+stderr, "{\n  \"error\": {}\n}\n")
+}
+
+func TestReaderThatHasLeftIsNotAnError(t *testing.T) {
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	defer writer.Close()
+	process := exec.Command(executable)
+	process.Env = append(os.Environ(), "TEST_RESPONSE_BODY={}")
+	var stderr bytes.Buffer
+	process.Stdout, process.Stderr = writer, &stderr
+
+	process.Run()
+
+	assert.Empty(t, stderr.String())
+	// Outside Windows, SIGPIPE ends the process, which has no exit code then.
+	assert.NotEqual(t, 1, process.ProcessState.ExitCode())
 }

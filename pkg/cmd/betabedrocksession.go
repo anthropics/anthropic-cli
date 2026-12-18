@@ -14,7 +14,7 @@ import (
 
 var betaBedrockSessionsCreate = requestflag.WithInnerFlags(cli.Command{
 	Name:    "create",
-	Usage:   "Creates a session. In a session that has an `s3_mount` or `s3_object` resource,\n`initial_events` start the sandbox, and the request does not wait for it: if the\nsandbox does not start, the session is still created. In such a session,\n`session.error` events report a failed mount or copy, or a `working_directory`\nthat cannot be created, and can report other causes. Messages the session\naccepted in `initial_events` are kept if the sandbox does not start, so do not\nsend them again. In a session with no S3 resource and no S3 skills folder, a\nrequest with `initial_events` can wait for the sandbox and fail if it does not\nstart.",
+	Usage:   "Creates a session. In a session that has an `s3_mount` or `s3_object` resource,\na request with `initial_events` tries to start the sandbox and does not wait for\nit: if the sandbox does not start, the session is still created. In such a\nsession, `session.error` events report a failed mount or copy, or a\n`working_directory` that cannot be created, and can report other causes.\nMessages the session accepted in `initial_events` are kept if the sandbox does\nnot start, so do not send them again. In a session with no S3 resource and no S3\nskills folder, a request with `initial_events` can wait for the sandbox and fail\nif it does not start.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[any]{

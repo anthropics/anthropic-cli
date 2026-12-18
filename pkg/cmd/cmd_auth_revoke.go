@@ -9,10 +9,10 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
 	"github.com/anthropics/anthropic-sdk-go/v2/config"
 )
@@ -24,14 +24,17 @@ var revokeTimeout = 5 * time.Second
 // revokeAllTokens goes by the files in credentials/, not the profiles in
 // configs/, so that tokens whose profile is gone still get a warning.
 func revokeAllTokens(ctx context.Context, dir string) {
-	entries, err := os.ReadDir(config.CredentialsDir(dir))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(termsafe.Stderr, "warning: could not list the credentials whose tokens to revoke: %v\n", err)
+	credentials, err := securefs.Trust(config.CredentialsDir(dir))
+	if err == nil {
+		err = securefs.RootAt(credentials, securefs.OwnerOnly).Walk("", securefs.SkipUnlistable, securefs.NoLimit(), securefs.AtMost(1), func(entry securefs.Entry) error {
+			if profile, ok := strings.CutSuffix(entry.Path, ".json"); ok && entry.Kind != securefs.KindDir {
+				revokeProfileTokens(ctx, dir, profile)
+			}
+			return nil
+		})
 	}
-	for _, entry := range entries {
-		if profile, ok := strings.CutSuffix(entry.Name(), ".json"); ok && !entry.IsDir() {
-			revokeProfileTokens(ctx, dir, profile)
-		}
+	if err != nil && !errors.Is(err, securefs.NotFound) {
+		fmt.Fprintf(termsafe.Stderr, "warning: could not list the credentials whose tokens to revoke: %v\n", err)
 	}
 }
 
@@ -46,7 +49,8 @@ func revokeProfileTokens(ctx context.Context, dir, profile string) {
 }
 
 func revokeStoredTokens(ctx context.Context, dir, profile string) error {
-	data, err := os.ReadFile(config.ProfileCredentialsPath(dir, profile))
+	// Not checked: a token that other users could read needs revoking most.
+	data, err := readTrustedFile(config.ProfileCredentialsPath(dir, profile), securefs.ReadUncheckedFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

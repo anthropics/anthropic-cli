@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -83,7 +84,7 @@ func TestBetaOrganizationPluginsVersionsDownload(t *testing.T) {
 			"--version", "version",
 			"--organization-id", "organization_id",
 			"--beta", "computer-use-2024-10-22",
-			"--output", "/dev/null",
+			"--output", os.DevNull,
 		)
 	})
 }

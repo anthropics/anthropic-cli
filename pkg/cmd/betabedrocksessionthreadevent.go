@@ -14,7 +14,7 @@ import (
 
 var betaBedrockSessionsThreadsEventsList = cli.Command{
 	Name:    "list",
-	Usage:   "List Session Thread Events",
+	Usage:   "Lists the thread's events. The result of a built-in tool call can be a\n`user.tool_result` event or an `agent.tool_result` event, so handle both.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -55,7 +55,7 @@ var betaBedrockSessionsThreadsEventsList = cli.Command{
 
 var betaBedrockSessionsThreadsEventsStream = cli.Command{
 	Name:    "stream",
-	Usage:   "Stream Session Thread Events",
+	Usage:   "Streams the thread's events. The result of a built-in tool call can be a\n`user.tool_result` event or an `agent.tool_result` event, so handle both.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

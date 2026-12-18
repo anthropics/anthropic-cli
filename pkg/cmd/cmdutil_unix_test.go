@@ -14,8 +14,7 @@ import (
 )
 
 var pagerStreamers = map[string]func(string, func(*os.File) error) error{
-	"socket pair": streamOutputOSSpecific,
-	"pipe":        streamToPagerWithPipe,
+	"secureprocess": streamToPager,
 }
 
 func TestPagerHasExitedWhenFailedOutputReturns(t *testing.T) {

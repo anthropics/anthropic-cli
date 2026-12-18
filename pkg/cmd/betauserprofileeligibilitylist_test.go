@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"os"
 	"testing"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/mocktest"
@@ -47,7 +48,7 @@ func TestBetaUserProfilesEligibilityListsDownload(t *testing.T) {
 			"--eligibility-list-id", "elst_011CZkZEw1jJdr7oATSiWoB2",
 			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
-			"--output", "/dev/null",
+			"--output", os.DevNull,
 		)
 	})
 }

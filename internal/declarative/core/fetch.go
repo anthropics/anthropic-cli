@@ -5,8 +5,10 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +18,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 // URLFetcher materializes a URL-referenced resource into a local directory and
@@ -50,6 +54,9 @@ type FetchedURL struct {
 // documentation-sized; anything larger is a misaimed URL, and decompressing it
 // unbounded would be a gift to whoever controls that repo.
 const maxArchiveBytes = 64 << 20 // 64 MiB
+
+// maxArchiveEntries caps the files and directories in it, which may be empty.
+const maxArchiveEntries = 100_000
 
 // GitHubFetcher fetches resources from github.com tree URLs. Other hosts get a
 // clear error rather than a half-working guess. Build one with
@@ -190,21 +197,23 @@ func (g *GitHubFetcher) fetch(ctx context.Context, rawURL string, pin URLPin) (*
 		return hit, nil
 	}
 
-	root, err := g.cacheEntry(ref, sha)
+	cacheDir, err := securefs.Trust(g.CacheDir)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(root); err != nil {
-		if err := g.downloadTarball(ctx, ref, sha, root); err != nil {
+	cache := securefs.RootAt(cacheDir, securefs.OwnerOnly)
+	entry := cacheEntry(ref, sha)
+	if _, found, _ := cache.Stat(path.Join(entry...)); !found {
+		if err := g.downloadTarball(ctx, ref, sha, cache, entry); err != nil {
 			return nil, err
 		}
 	}
-	dir := filepath.Join(root, filepath.FromSlash(pin.Subpath))
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+	dir := path.Join(append(entry, pin.Subpath)...)
+	if st, _, err := cache.Stat(dir); err != nil || st.Kind != securefs.KindDir {
 		return nil, fmt.Errorf("no directory %q at commit %s", pin.Subpath, sha[:12])
 	}
 
-	out := &FetchedURL{Dir: dir, URLPin: pin}
+	out := &FetchedURL{Dir: filepath.Join(g.CacheDir, filepath.FromSlash(dir)), URLPin: pin}
 	g.cache[cacheKey] = out
 	return out, nil
 }
@@ -292,128 +301,79 @@ func (g *GitHubFetcher) resolveCommit(ctx context.Context, ref githubRef, gitRef
 	return commit.SHA, nil
 }
 
-// cacheEntry is the directory the repository at sha is unpacked into. It sits
-// under one directory per repository and one per full SHA: two commits can
-// share a shorter prefix, and joining owner and repo with a hyphen cannot tell
-// a-b/c from a/b-c. Its own name keeps the hyphenated 12-character form: a
-// skill at a repository root with no name of its own is displayed under this
-// name, and a skill's display name cannot change once it is created.
-func (g *GitHubFetcher) cacheEntry(ref githubRef, sha string) (string, error) {
-	name := ref.Owner + "-" + ref.Repo + "-" + sha[:12]
-	// Owner and repo come from a URL; on Windows a backslash in either could
-	// place the entry outside the cache.
-	if strings.ContainsAny(name, `/\`) {
-		return "", fmt.Errorf("%s/%s is not a valid repository name: it contains a path separator", ref.Owner, ref.Repo)
-	}
+// cacheEntry is the directory the repository at sha is unpacked into, as names
+// below the cache: one directory per repository and one per full SHA, because
+// two commits can share a shorter prefix, and joining owner and repo with a
+// hyphen cannot tell a-b/c from a/b-c. Its own name keeps the hyphenated
+// 12-character form: a skill at a repository root with no name of its own is
+// displayed under this name, and a skill's display name cannot change once it
+// is created.
+func cacheEntry(ref githubRef, sha string) []string {
 	// Escaping turns the "/" into "%2F", so the repository is one path element
 	// that no other owner and repo can spell.
-	repo := url.QueryEscape(ref.Owner + "/" + ref.Repo)
-	return filepath.Join(g.CacheDir, repo, sha, name), nil
+	return []string{url.QueryEscape(ref.Owner + "/" + ref.Repo), sha, ref.Owner + "-" + ref.Repo + "-" + sha[:12]}
 }
 
-func (g *GitHubFetcher) downloadTarball(ctx context.Context, ref githubRef, sha, dest string) error {
+func (g *GitHubFetcher) downloadTarball(ctx context.Context, ref githubRef, sha string, cache *securefs.Root, entry []string) error {
 	resp, err := g.request(ctx, g.repoEndpoint(ref, "tarball/"+sha), "application/vnd.github+json")
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
-	tmp, err := os.MkdirTemp(g.CacheDir, "extract-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-
-	if err := extractTarGz(io.LimitReader(resp.Body, maxArchiveBytes), tmp); err != nil {
-		return fmt.Errorf("extracting %s/%s@%s: %w", ref.Owner, ref.Repo, sha[:12], err)
-	}
-
-	// GitHub tarballs wrap everything in a single owner-repo-sha directory.
-	entries, err := os.ReadDir(tmp)
-	if err != nil {
-		return err
-	}
-	root := tmp
-	if len(entries) == 1 && entries[0].IsDir() {
-		root = filepath.Join(tmp, entries[0].Name())
-	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
-		return err
-	}
-	if err := os.Rename(root, dest); err != nil {
-		// A concurrent apply may have won the race; that's fine.
-		if _, statErr := os.Stat(dest); statErr == nil {
-			return nil
+	parent, name := cache, entry[len(entry)-1]
+	for _, dir := range entry[:len(entry)-1] {
+		if parent, err = parent.EnsureRoot(dir); err != nil {
+			return err
 		}
-		return err
+	}
+	files := tarGzFiles(io.LimitReader(resp.Body, maxArchiveBytes), parent)
+	_, err = parent.WriteTree(name, files, securefs.AtMost(maxArchiveEntries), securefs.AtMost(maxArchiveBytes))
+	if err != nil {
+		// A concurrent apply may have won the race; that's fine.
+		if _, found, _ := parent.Stat(name); !found {
+			return fmt.Errorf("extracting %s/%s@%s: %w", ref.Owner, ref.Repo, sha[:12], err)
+		}
 	}
 	return nil
 }
 
-// extractTarGz unpacks a gzipped tar into dest, refusing any entry that would
-// escape it. Archives are attacker-controlled input whenever the URL is.
-func extractTarGz(r io.Reader, dest string) error {
-	gz, err := gzip.NewReader(r)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-
-	destAbs, err := filepath.Abs(dest)
-	if err != nil {
-		return err
-	}
-	tr := tar.NewReader(gz)
-	var written int64
-	for {
-		header, err := tr.Next()
-		if err == io.EOF {
-			return nil
-		}
+// tarGzFiles reads the regular files of a GitHub tarball, which wraps everything
+// in a single owner-repo-sha directory. It skips names that root does not take,
+// such as the "Icon\r" that macOS leaves in folders.
+func tarGzFiles(r io.Reader, root *securefs.Root) iter.Seq2[securefs.TreeEntry, error] {
+	return func(yield func(securefs.TreeEntry, error) bool) {
+		gz, err := gzip.NewReader(r)
 		if err != nil {
-			return err
+			yield(nil, err)
+			return
 		}
-		target := filepath.Join(destAbs, filepath.FromSlash(header.Name))
-		// filepath.Join cleans the path, so a "../" entry lands outside destAbs
-		// and this check catches it.
-		if target != destAbs && !strings.HasPrefix(target, destAbs+string(os.PathSeparator)) {
-			return fmt.Errorf("archive entry %q escapes the extraction directory", header.Name)
-		}
-		switch header.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o700); err != nil {
-				return err
+		defer gz.Close()
+		tr := tar.NewReader(gz)
+		left := int64(maxArchiveBytes)
+		for {
+			header, err := tr.Next()
+			if err == io.EOF {
+				return
 			}
-		case tar.TypeReg:
-			n, err := extractFile(target, io.LimitReader(tr, maxArchiveBytes-written))
 			if err != nil {
-				return err
+				yield(nil, err)
+				return
 			}
-			written += n
-			if written >= maxArchiveBytes {
-				return fmt.Errorf("archive exceeds the %d MiB limit", maxArchiveBytes>>20)
+			if header.Typeflag != tar.TypeReg {
+				continue
 			}
-		default:
-			// Symlinks and devices have no place in a resource bundle, and
-			// following them is how extraction turns into arbitrary write.
-			continue
+			if left -= header.Size; left < 0 {
+				yield(nil, fmt.Errorf("archive exceeds the %d MiB limit", maxArchiveBytes>>20))
+				return
+			}
+			_, name, _ := strings.Cut(header.Name, "/")
+			if _, _, err := root.Stat(name); errors.Is(err, securefs.InvalidPath) {
+				continue
+			}
+			if !yield(securefs.TreeFile{Path: name, Content: tr}, nil) {
+				return
+			}
 		}
 	}
-}
-
-// extractFile writes one regular archive entry to target and reports how
-// many bytes it consumed from r.
-func extractFile(target string, r io.Reader) (int64, error) {
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return 0, err
-	}
-	f, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return 0, err
-	}
-	n, err := io.Copy(f, r)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	return n, err
 }

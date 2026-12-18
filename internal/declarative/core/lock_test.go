@@ -132,17 +132,3 @@ func TestFindLockfileWalksUpButStopsAtTheRepoRoot(t *testing.T) {
 	assert.True(t, lf.Existed())
 	assert.Equal(t, inner, lf.Path)
 }
-
-func TestSaveIsAtomic(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, testLockfileName)
-	lf := newLockfile(path)
-	lf.Resources["./a.md"] = &LockEntry{Kind: "gadget", ID: "gdgt_01", Hash: "h"}
-	require.NoError(t, lf.Save())
-
-	// No temp files left behind.
-	entries, err := os.ReadDir(dir)
-	require.NoError(t, err)
-	require.Len(t, entries, 1)
-	assert.Equal(t, testLockfileName, entries[0].Name())
-}

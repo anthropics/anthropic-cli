@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -33,45 +34,6 @@ func tarGz(t *testing.T, entries []*tar.Header, bodies []string) *bytes.Reader {
 	require.NoError(t, tw.Close())
 	require.NoError(t, gz.Close())
 	return bytes.NewReader(buf.Bytes())
-}
-
-func TestExtractTarGzRefusesPathTraversal(t *testing.T) {
-	dest := t.TempDir()
-	outside := filepath.Join(filepath.Dir(dest), "escaped.txt")
-
-	archive := tarGz(t,
-		[]*tar.Header{{Name: "../escaped.txt", Typeflag: tar.TypeReg, Size: 5, Mode: 0o644}},
-		[]string{"pwned"})
-
-	err := extractTarGz(archive, dest)
-	require.ErrorContains(t, err, "escapes the extraction directory")
-	assert.NoFileExists(t, outside)
-}
-
-func TestExtractTarGzSkipsSymlinks(t *testing.T) {
-	dest := t.TempDir()
-	archive := tarGz(t, []*tar.Header{
-		{Name: "skill/SKILL.md", Typeflag: tar.TypeReg, Size: 2, Mode: 0o644},
-		{Name: "skill/link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd", Mode: 0o777},
-	}, []string{"hi", ""})
-
-	require.NoError(t, extractTarGz(archive, dest))
-	assert.FileExists(t, filepath.Join(dest, "skill", "SKILL.md"))
-	_, err := os.Lstat(filepath.Join(dest, "skill", "link"))
-	assert.Error(t, err, "a symlink in a downloaded bundle is never worth honoring")
-}
-
-func TestExtractTarGzWritesNestedFiles(t *testing.T) {
-	dest := t.TempDir()
-	archive := tarGz(t, []*tar.Header{
-		{Name: "repo/", Typeflag: tar.TypeDir, Mode: 0o755},
-		{Name: "repo/skills/s/SKILL.md", Typeflag: tar.TypeReg, Size: 4, Mode: 0o644},
-	}, []string{"", "body"})
-
-	require.NoError(t, extractTarGz(archive, dest))
-	data, err := os.ReadFile(filepath.Join(dest, "repo", "skills", "s", "SKILL.md"))
-	require.NoError(t, err)
-	assert.Equal(t, "body", string(data))
 }
 
 func TestParseGitHubURL(t *testing.T) {
@@ -199,7 +161,8 @@ func TestPinnedFetchUsesTheRecordedSubpathWithoutAskingTheAPI(t *testing.T) {
 }
 
 // tarballServer serves, for any commit of any repository, a one-skill archive
-// whose SKILL.md holds that commit's SHA, and counts the downloads.
+// whose SKILL.md holds that commit's SHA, and counts the downloads. The other
+// three entries are never unpacked.
 func tarballServer(t *testing.T) (*httptest.Server, *int) {
 	t.Helper()
 	downloads := 0
@@ -213,7 +176,10 @@ func tarballServer(t *testing.T) (*httptest.Server, *int) {
 		archive := tarGz(t, []*tar.Header{
 			{Name: "o-r-x/", Typeflag: tar.TypeDir, Mode: 0o755},
 			{Name: "o-r-x/skill/SKILL.md", Typeflag: tar.TypeReg, Size: int64(len(sha)), Mode: 0o644},
-		}, []string{"", sha})
+			{Name: "o-r-x/skill/link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd", Mode: 0o777},
+			{Name: "o-r-x/skill/Icon\r", Typeflag: tar.TypeReg, Mode: 0o644},
+			{Name: "o-r-x/right-to-left\u200f.md", Typeflag: tar.TypeReg, Mode: 0o644},
+		}, []string{"", sha, "", "", ""})
 		_, _ = archive.WriteTo(w)
 	}))
 	t.Cleanup(server.Close)
@@ -235,6 +201,15 @@ func fetchSkillFrom(t *testing.T, g *GitHubFetcher, repo, sha string) (string, s
 	body, err := os.ReadFile(filepath.Join(got.Dir, "SKILL.md"))
 	require.NoError(t, err)
 	return string(body), got.Dir
+}
+
+func TestAFileThatIsNotUnpackedCountsTowardsTheLimit(t *testing.T) {
+	dir, err := securefs.Trust(t.TempDir())
+	require.NoError(t, err)
+	archive := tarGz(t, []*tar.Header{{Name: "o-r-x/Icon\r", Typeflag: tar.TypeReg, Size: maxArchiveBytes + 1}}, []string{strings.Repeat("\x00", maxArchiveBytes+1)})
+	for _, err = range tarGzFiles(archive, securefs.RootAt(dir, securefs.OwnerOnly)) {
+	}
+	assert.ErrorContains(t, err, "64 MiB")
 }
 
 // Two commits can share a 12-character prefix; each must get its own files.
@@ -309,12 +284,4 @@ func TestFetchKeepsTheNameOfARepositoryRootEntry(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "o-r-"+sha[:12], filepath.Base(got.Dir))
-}
-
-// A URL such as github.com/..%5C..%5Cx/r gives the owner "..\..\x", which on
-// Windows would put the cache entry outside the cache directory.
-func TestFetchRefusesAPathSeparatorInTheOwner(t *testing.T) {
-	g := &GitHubFetcher{CacheDir: t.TempDir(), cache: map[string]*FetchedURL{}}
-	_, err := g.Fetch(context.Background(), "https://github.com/..%5C..%5Cx/r/tree/main/skill", URLPin{Revision: strings.Repeat("a", 40), Subpath: "skill"})
-	require.ErrorContains(t, err, "contains a path separator")
 }

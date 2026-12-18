@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 
@@ -334,7 +333,7 @@ func readSkillFiles(bundle *skillBundle) ([]io.Reader, error) {
 	}
 	files := make([]io.Reader, 0, len(bundle.Files))
 	for _, f := range bundle.Files {
-		data, err := os.ReadFile(f.AbsPath)
+		data, err := f.Read()
 		if err != nil {
 			return nil, err
 		}

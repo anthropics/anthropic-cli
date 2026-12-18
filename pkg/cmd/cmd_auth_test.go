@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -281,7 +282,7 @@ func TestLoadProfileConfigBypassesEnv(t *testing.T) {
 	// "default"), but the contract is "explicit name only".
 	_, err = loadProfileConfig(dir, "")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "empty")
+	assert.Contains(t, err.Error(), `invalid profile ""`)
 }
 
 // TestResolveRequestedScope covers the --scope precedence: flag → profile's
@@ -1742,6 +1743,46 @@ func TestAuthPrintCredentials_RefreshLoginDetails(t *testing.T) {
 	}
 }
 
+func TestAuthRefusesACredentialsFileOthersCanRead(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no mode bits")
+	}
+	dir := logoutDir(t)
+	seedLogin(t, dir, "default", "", "c", config.Credentials{AccessToken: "tok"})
+	require.NoError(t, os.Chmod(config.ProfileCredentialsPath(dir, "default"), 0o640))
+
+	out, err := runPrintCredentials(t)
+	assert.ErrorContains(t, err, "chmod 600")
+	assert.Empty(t, out)
+
+	out, err = runStatus(t)
+	require.NoError(t, err)
+	assert.Contains(t, out, "chmod 600")
+	assert.NotContains(t, out, "(active) * Profile (user_oauth)")
+	out, err = runStatus(t, "--format", "json")
+	require.NoError(t, err)
+	assert.Contains(t, out, `"credential": "profile"`)
+
+	t.Setenv("ANTHROPIC_PROFILE", "default")
+	out, err = runStatus(t, "--aws-workspace-id", "wrkspc_01")
+	require.NoError(t, err)
+	assert.Contains(t, out, "chmod 600")
+	assert.NotContains(t, out, "(active) * AWS")
+}
+
+func TestAuthStatusEscapesTheCredentialsPath(t *testing.T) {
+	dir := logoutDir(t)
+	info := config.NewUserOAuthAuthentication("c")
+	info.CredentialsPath = t.TempDir() + "/a\x1bb"
+	require.NoError(t, os.WriteFile(info.CredentialsPath, []byte("not JSON"), 0o600))
+	require.NoError(t, config.SaveProfile(dir, "default", &config.Config{AuthenticationInfo: info}))
+
+	out, err := runStatus(t)
+	require.NoError(t, err)
+	assert.Contains(t, out, "credentials unreadable")
+	assert.NotContains(t, out, "\x1b")
+}
+
 func TestAuthPrintCredentials_RefreshFailureWarnsAndPrintsStale(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ANTHROPIC_CONFIG_DIR", dir)
@@ -2324,6 +2365,25 @@ func TestAuthStatusCredentialsMissing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "Active profile:  default")
 	assert.Contains(t, out, "configured but not logged in — run `ant auth login`")
+}
+
+func TestCredentialsUnreachable(t *testing.T) {
+	setupBedrockTest(t)
+	dir := t.TempDir()
+	t.Setenv("ANTHROPIC_CONFIG_DIR", dir)
+	require.NoError(t, config.SaveProfile(dir, "default", &config.Config{
+		AuthenticationInfo: &config.AuthenticationInfo{
+			Type: config.AuthenticationTypeUserOAuth, UserOAuth: &config.UserOAuth{ClientID: "fake-client"},
+			CredentialsPath: filepath.Join(dir, strings.Repeat("a", 300)),
+		},
+	}))
+
+	cfg, _ := loadProfileIfUsable(nil)
+	assert.NotNil(t, cfg)
+
+	out, err := runStatus(t, "--format", "json", "--transform", "credential")
+	require.NoError(t, err)
+	assert.Equal(t, "\"profile\"\n", out)
 }
 
 func TestAuthStatusFormat(t *testing.T) {
