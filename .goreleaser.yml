@@ -5,6 +5,7 @@ before:
   hooks:
     - bash ./scripts/build-docs
 
+# The tags let the linker drop unused methods, which scripts/lint checks.
 builds:
   - id: macos
     goos: [darwin]
@@ -14,6 +15,7 @@ builds:
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
       - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
   - id: linux
     goos: [linux]
@@ -25,6 +27,7 @@ builds:
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
       - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
   # CI builds only the macos/linux/windows ids; the *-extra ids are release-only.
   - id: linux-extra
@@ -37,6 +40,7 @@ builds:
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
       - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
   - id: windows
     goos: [windows]
@@ -46,6 +50,7 @@ builds:
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
       - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
   - id: windows-extra
     goos: [windows]
@@ -55,6 +60,7 @@ builds:
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
       - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
 archives:
   - id: linux-archive
