@@ -64,15 +64,3 @@ func TestBetaOrganizationAPIKeysList(t *testing.T) {
 		)
 	})
 }
-
-func TestBetaOrganizationAPIKeysDelete(t *testing.T) {
-	t.Setenv("ANTHROPIC_API_KEY", "string")
-	t.Run("regular flags", func(t *testing.T) {
-		mocktest.TestRunMockTestWithFlags(
-			t,
-			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
-			"beta:organization:api-keys", "delete",
-			"--api-key-id", "api_key_id",
-		)
-	})
-}
