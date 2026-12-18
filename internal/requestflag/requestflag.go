@@ -637,8 +637,8 @@ func (f *Flag[T]) Count() int {
 var _ cli.LocalFlag = (*Flag[any])(nil) // Type assertion to ensure interface compliance
 
 func (f Flag[T]) IsLocal() bool {
-	// By default, all request flags are local, i.e. can be provided at any part of the CLI command.
-	return true
+	// A request flag of the root command can also be given after a subcommand.
+	return false
 }
 
 // cliValue is a generic implementation of cli.Value for common types

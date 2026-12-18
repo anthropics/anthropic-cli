@@ -1659,10 +1659,9 @@ func init() {
 						Value:   true,
 					},
 					&cli.BoolFlag{
-						Name:    "text",
-						Aliases: []string{"z"},
-						Usage:   "output uncompressed text files",
-						Value:   false,
+						Name:  "text",
+						Usage: "output uncompressed text files",
+						Value: false,
 					},
 				},
 			},
@@ -1679,11 +1678,10 @@ func init() {
 				Action:          autocomplete.OutputCompletionScript,
 			},
 		},
-		HideHelpCommand: true,
 	}
 	setLipGlossColorProfile()
-	Command.Metadata = map[string]any{"EnvironmentVariables": environmentVariables}
-	Command.CustomRootCommandHelpTemplate = cli.RootCommandHelpTemplate + environmentVariablesHelp
+	cli.HelpPrinter = printHelp
+	cli.ShowSubcommandHelp = showSubcommandHelp
 }
 
 func generateManpages(ctx context.Context, c *cli.Command) error {
