@@ -178,6 +178,31 @@ func TestSpanEndFindsItsOwnTurn(t *testing.T) {
 	require.False(t, turns(g)[0].Open, "a span-less turn adopts an end whose start is absent")
 }
 
+func TestUsageSurvivesDroppedTurn(t *testing.T) {
+	events := []Event{
+		mk(t, "span.model_request_start", 100, ""),
+		mk(t, "user.interrupt", 200, ""), // No content yet, so the turn disappears.
+		mk(t, "span.model_request_end", 300, usageJSON),
+	}
+	want := Usage{Input: 111, Output: 5}
+
+	f := NewFold()
+	for _, ev := range events {
+		f.Upsert(ev)
+	}
+	require.Equal(t, []string{"interrupted"}, kinds(f))
+	require.Equal(t, want, f.TotalUsage())
+
+	f.Upsert(events[2])
+	require.Equal(t, want, f.TotalUsage(), "a replayed event must not count twice")
+	f.Reset(events)
+	require.Equal(t, want, f.TotalUsage())
+
+	f.Reset(events[2:])
+	require.Empty(t, f.Nodes(), "replay can start after the request began")
+	require.Equal(t, want, f.TotalUsage())
+}
+
 func TestThreadsSentAndReceived(t *testing.T) {
 	f := fold(
 		mk(t, "span.model_request_start", 100, ""),
