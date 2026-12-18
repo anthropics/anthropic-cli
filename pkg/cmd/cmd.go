@@ -12,7 +12,6 @@ import (
 
 	"github.com/anthropics/anthropic-cli/v2/internal/autocomplete"
 	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
-	docs "github.com/urfave/cli-docs/v3"
 	"github.com/urfave/cli/v3"
 )
 
@@ -1685,16 +1684,12 @@ func init() {
 	setLipGlossColorProfile()
 	Command.Metadata = map[string]any{"EnvironmentVariables": environmentVariables}
 	Command.CustomRootCommandHelpTemplate = cli.RootCommandHelpTemplate + environmentVariablesHelp
-	docs.MarkdownDocTemplate += environmentVariablesManpage
 }
 
 func generateManpages(ctx context.Context, c *cli.Command) error {
-	manpage, err := docs.ToManWithSection(Command, 1)
-	if err != nil {
-		return err
-	}
+	manpage := renderManpage(Command)
 	dir := c.String("output")
-	err = os.MkdirAll(filepath.Join(dir, "man1"), 0755)
+	err := os.MkdirAll(filepath.Join(dir, "man1"), 0755)
 	if err != nil {
 		// handle error
 	}

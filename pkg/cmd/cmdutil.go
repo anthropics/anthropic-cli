@@ -47,14 +47,6 @@ ENVIRONMENT VARIABLES:{{range $name, $usage := .Metadata.EnvironmentVariables}}
    A variable that sets a flag is shown beside that flag.
 `
 
-const environmentVariablesManpage = `
-# ENVIRONMENT
-{{range $name, $usage := .Command.Metadata.EnvironmentVariables}}
-**{{$name}}**: {{$usage}}
-{{end}}
-A variable that sets a flag is shown beside that flag in --help.
-`
-
 // ValidateBaseURL checks that a base URL is correctly prefixed with a protocol scheme and produces a better
 // error message than the person would see otherwise if it doesn't.
 func ValidateBaseURL(value, source string) error {
