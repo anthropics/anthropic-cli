@@ -269,6 +269,10 @@ itself, from the same two `sandbox.workspace` settings. Either way the volume
 survives the idle suspend and is deleted with the sandbox, so a suspended
 sandbox holds its disk until the session ends or the dispatcher deletes it
 after `dispatcher.retentionDays` idle days, which the default of 0 turns off.
+A sandbox whose pod became ready after the work queue stopped redelivering its
+session's work is never handed the session and holds its node until the
+session is messaged again; `dispatcher.neverHandedOffAfter` (a duration such
+as `30m`, off by default) has the dispatcher suspend it after that wait.
 
 ## What the chart refuses
 

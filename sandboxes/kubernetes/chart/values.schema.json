@@ -67,9 +67,10 @@
     "dispatcher": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["retentionDays", "resources"],
+      "required": ["retentionDays", "neverHandedOffAfter", "resources"],
       "properties": {
         "retentionDays": {"type": "integer", "minimum": 0},
+        "neverHandedOffAfter": {"oneOf": [{"type": "string", "pattern": "^(0|([0-9]+(ns|us|ms|s|m|h))+)$"}, {"type": "integer", "enum": [0]}]},
         "resources": {"$ref": "#/definitions/resources"}
       }
     },
