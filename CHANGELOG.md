@@ -1,5 +1,44 @@
 # Changelog
 
+## [2.22.0](https://github.com/anthropics/anthropic-cli/compare/v2.21.0...v2.22.0) (2026-12-18)
+
+### Features
+
+* **api:** add none to Workspace safeguards_storage for zero data retention
+
+
+### Bug Fixes
+
+* **auth:** refuse a credentials file that other users can read
+
+  `ant auth status` and `ant auth print-credentials` now refuse a credentials file that its group or other users can access, or that another user owns. To fix it, run `chmod 600` on the file.
+
+* don't report an error on Windows when the reader of the output stops early
+
+
+### Chores
+
+* bump go sdk to v2.25.0
+* **docs:** clarify sandbox, skill and S3 descriptions on Amazon Bedrock
+* **internal:** add file system and process modules
+* **internal:** read credential files through the internal file system module
+
+  A profile whose credentials file can't be reached, for example because its folder can't be entered, is no longer skipped: commands that use it fail.
+
+* **internal:** remove unreleased code
+
+
+### Documentation
+
+* **api:** attaching safeguards storage turns retention on with zero data retention
+
+
+### Refactors
+
+* **apply:** read and write files through the internal file system module
+
+  `ant apply` now leaves out files whose names have control or text-direction characters, such as the `Icon\r` that macOS leaves in folders. A skill URL now fails if its repository has more than 100,000 files and directories, or, on macOS and Windows, two files whose names differ only in case.
+
 ## [2.21.0](https://github.com/anthropics/anthropic-cli/compare/v2.20.0...v2.21.0) (2026-12-16)
 
 ### Features
