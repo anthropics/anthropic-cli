@@ -133,11 +133,6 @@ var betaAgentsCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:      "Endpoint URL for the MCP server.",
 			InnerField: "url",
 		},
-		&requestflag.InnerFlag[map[string]any]{
-			Name:       "mcp-server.skills",
-			Usage:      "Whether the agent can read this server's skills. Defaults to disabled.",
-			InnerField: "skills",
-		},
 	},
 	"multiagent": {
 		&requestflag.InnerFlag[string]{
@@ -367,11 +362,6 @@ var betaAgentsUpdate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "mcp-server.url",
 			Usage:      "Endpoint URL for the MCP server.",
 			InnerField: "url",
-		},
-		&requestflag.InnerFlag[map[string]any]{
-			Name:       "mcp-server.skills",
-			Usage:      "Whether the agent can read this server's skills. Defaults to disabled.",
-			InnerField: "skills",
 		},
 	},
 	"model": {

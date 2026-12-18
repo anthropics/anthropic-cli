@@ -210,7 +210,7 @@ func Registry() *core.Registry {
 			Destroy:            byArchiving,
 			Build:              build(prose{field: "system"}),
 			Fields: fromAPI("beta.agents", with(named, archivable, metadata, agentFields, core.Fields{
-				"mcp_servers": {Clearable: true, MatchBy: []string{"name", "url"}, Include: true, Resolve: resolveMCPServer},
+				"mcp_servers": {Clearable: true, MatchBy: []string{"name", "url"}, Include: true},
 				"skills":      {Clearable: true, MatchBy: []string{"skill_id"}},
 			})),
 		},

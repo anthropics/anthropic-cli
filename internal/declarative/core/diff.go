@@ -73,7 +73,7 @@ func (c *Change) buildDiff() *Diff {
 	if c.Remote == nil {
 		return nil
 	}
-	d := c.diffObject("", c.resolved(), c.Remote)
+	d := c.diffObject("", c.Desired, c.Remote)
 	for _, k := range c.spec.clearable {
 		if _, declared := c.Desired[k]; declared {
 			continue
@@ -100,30 +100,6 @@ func (c *Change) buildDiff() *Diff {
 		}
 	}
 	return d
-}
-
-func (c *Change) resolved() map[string]any {
-	body := maps.Clone(c.Desired)
-	for path, f := range c.spec.Fields {
-		want, _ := body[path].([]any)
-		got, _ := c.Remote[path].([]any)
-		if f.Resolve == nil || want == nil {
-			continue
-		}
-		pairOf, _ := pairElements(want, got, f.MatchBy)
-		want = slices.Clone(want)
-		for i, gi := range pairOf {
-			w, isMap := want[i].(map[string]any)
-			if gi < 0 || !isMap {
-				continue
-			}
-			if g, ok := got[gi].(map[string]any); ok {
-				want[i] = f.Resolve(w, g)
-			}
-		}
-		body[path] = want
-	}
-	return body
 }
 
 // orEmptyObject lets a removal be recorded on a diff that found nothing else.

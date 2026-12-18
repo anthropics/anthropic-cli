@@ -31,11 +31,6 @@ type sdkClient struct {
 	opts []option.RequestOption
 }
 
-// Sent even for an agent that declares no MCP server skills, because an update
-// without it keeps the ones already saved. A deployment needs it to use an agent
-// that has them.
-var agentBetas = []anthropic.AnthropicBeta{"managed-agents-mcp-skills-2026-12-18"}
-
 // NewClient wraps an SDK client for use by the reconciler.
 func NewClient(client anthropic.Client, opts ...option.RequestOption) core.Client {
 	return &sdkClient{sdk: client, opts: opts}
@@ -59,7 +54,7 @@ func (c *sdkClient) Get(ctx context.Context, kind core.Kind, id string) (map[str
 		})
 	case KindAgent:
 		return c.call(nil, func(o []option.RequestOption) error {
-			return discard(c.sdk.Beta.Agents.Get(ctx, id, anthropic.BetaAgentGetParams{Betas: agentBetas}, o...))
+			return discard(c.sdk.Beta.Agents.Get(ctx, id, anthropic.BetaAgentGetParams{}, o...))
 		})
 	case KindDeployment:
 		return c.call(nil, func(o []option.RequestOption) error {
@@ -87,11 +82,11 @@ func (c *sdkClient) Create(ctx context.Context, kind core.Kind, req core.Request
 		})
 	case KindAgent:
 		return c.call(req.Body, func(o []option.RequestOption) error {
-			return discard(c.sdk.Beta.Agents.New(ctx, anthropic.BetaAgentNewParams{Betas: agentBetas}, o...))
+			return discard(c.sdk.Beta.Agents.New(ctx, anthropic.BetaAgentNewParams{}, o...))
 		})
 	case KindDeployment:
 		return c.call(req.Body, func(o []option.RequestOption) error {
-			return discard(c.sdk.Beta.Deployments.New(ctx, anthropic.BetaDeploymentNewParams{Betas: agentBetas}, o...))
+			return discard(c.sdk.Beta.Deployments.New(ctx, anthropic.BetaDeploymentNewParams{}, o...))
 		})
 	}
 	return nil, fmt.Errorf("create: unsupported kind %q", kind)
@@ -117,11 +112,11 @@ func (c *sdkClient) Update(ctx context.Context, kind core.Kind, id string, req c
 		})
 	case KindAgent:
 		return c.call(req.Body, func(o []option.RequestOption) error {
-			return discard(c.sdk.Beta.Agents.Update(ctx, id, anthropic.BetaAgentUpdateParams{Betas: agentBetas}, o...))
+			return discard(c.sdk.Beta.Agents.Update(ctx, id, anthropic.BetaAgentUpdateParams{}, o...))
 		})
 	case KindDeployment:
 		return c.call(req.Body, func(o []option.RequestOption) error {
-			return discard(c.sdk.Beta.Deployments.Update(ctx, id, anthropic.BetaDeploymentUpdateParams{Betas: agentBetas}, o...))
+			return discard(c.sdk.Beta.Deployments.Update(ctx, id, anthropic.BetaDeploymentUpdateParams{}, o...))
 		})
 	}
 	return nil, fmt.Errorf("update: unsupported kind %q", kind)

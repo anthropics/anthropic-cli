@@ -18,7 +18,7 @@ func TestBetaAgentsCreate(t *testing.T) {
 			"--name", "My First Agent",
 			"--description", "A general-purpose starter agent.",
 			"--execution-identity", "{role_arn: arn:aws:iam::228601553692:role/T, type: aws_role}",
-			"--mcp-server", "{name: example-mcp, type: url, url: https://example-server.modelcontextprotocol.io/sse, skills: {type: enabled, default_config: {permission_policy: {type: always_allow}}}}",
+			"--mcp-server", "{name: example-mcp, type: url, url: https://example-server.modelcontextprotocol.io/sse}",
 			"--metadata", "{foo: bar}",
 			"--multiagent", "{type: multiagent_20261001, advisor: {type: disabled}, subagents: {type: enabled, inline_agents: {type: disabled}, predefined_agents: [agent_011CZkYqphY8vELVzwCUpqiQ]}, workflows: {type: enabled, inline_agents: {type: disabled}, predefined_agents: [{id: agent_011CZkYqphY8vELVzwCUpqiQ, type: agent, version: 1}]}}",
 			"--skill", "{skill_id: xlsx, type: anthropic, version: '1'}",
@@ -45,7 +45,6 @@ func TestBetaAgentsCreate(t *testing.T) {
 			"--mcp-server.name", "example-mcp",
 			"--mcp-server.type", "url",
 			"--mcp-server.url", "https://example-server.modelcontextprotocol.io/sse",
-			"--mcp-server.skills", "{type: enabled, default_config: {permission_policy: {type: always_allow}}}",
 			"--metadata", "{foo: bar}",
 			"--multiagent", "{type: multiagent_20261001, advisor: {type: disabled}, subagents: {type: enabled, inline_agents: {type: disabled}, predefined_agents: [agent_011CZkYqphY8vELVzwCUpqiQ]}, workflows: {type: enabled, inline_agents: {type: disabled}, predefined_agents: [{id: agent_011CZkYqphY8vELVzwCUpqiQ, type: agent, version: 1}]}}",
 			"--skill", "{skill_id: xlsx, type: anthropic, version: '1'}",
@@ -73,11 +72,6 @@ func TestBetaAgentsCreate(t *testing.T) {
 			"  - name: example-mcp\n" +
 			"    type: url\n" +
 			"    url: https://example-server.modelcontextprotocol.io/sse\n" +
-			"    skills:\n" +
-			"      type: enabled\n" +
-			"      default_config:\n" +
-			"        permission_policy:\n" +
-			"          type: always_allow\n" +
 			"metadata:\n" +
 			"  foo: bar\n" +
 			"multiagent:\n" +
@@ -152,7 +146,7 @@ func TestBetaAgentsUpdate(t *testing.T) {
 			"--agent-id", "agent_011CZkYpogX7uDKUyvBTophP",
 			"--description", "updated",
 			"--execution-identity", "{role_arn: arn:aws:iam::228601553692:role/T, type: aws_role}",
-			"--mcp-server", "{name: example-mcp, type: url, url: https://example-server.modelcontextprotocol.io/sse, skills: {type: enabled, default_config: {permission_policy: {type: always_allow}}}}",
+			"--mcp-server", "{name: example-mcp, type: url, url: https://example-server.modelcontextprotocol.io/sse}",
 			"--metadata", "{foo: string}",
 			"--model", "{id: claude-opus-5-5, effort: low, inference_geo: inference_geo, speed: standard}",
 			"--multiagent", "{agents: [agent_011CZkYqphY8vELVzwCUpqiQ, {type: self}], type: coordinator}",
@@ -181,7 +175,6 @@ func TestBetaAgentsUpdate(t *testing.T) {
 			"--mcp-server.name", "example-mcp",
 			"--mcp-server.type", "url",
 			"--mcp-server.url", "https://example-server.modelcontextprotocol.io/sse",
-			"--mcp-server.skills", "{type: enabled, default_config: {permission_policy: {type: always_allow}}}",
 			"--metadata", "{foo: string}",
 			"--model", "{id: claude-opus-5-5, effort: low, inference_geo: inference_geo, speed: standard}",
 			"--multiagent", "{agents: [agent_011CZkYqphY8vELVzwCUpqiQ, {type: self}], type: coordinator}",
@@ -206,11 +199,6 @@ func TestBetaAgentsUpdate(t *testing.T) {
 			"  - name: example-mcp\n" +
 			"    type: url\n" +
 			"    url: https://example-server.modelcontextprotocol.io/sse\n" +
-			"    skills:\n" +
-			"      type: enabled\n" +
-			"      default_config:\n" +
-			"        permission_policy:\n" +
-			"          type: always_allow\n" +
 			"metadata:\n" +
 			"  foo: string\n" +
 			"model:\n" +
