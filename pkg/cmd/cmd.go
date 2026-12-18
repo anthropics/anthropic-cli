@@ -546,6 +546,14 @@ func init() {
 				},
 			},
 			{
+				Name:     "organization:academy:enrollments",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAcademyEnrollmentsList,
+				},
+			},
+			{
 				Name:     "beta:models",
 				Category: "API RESOURCE",
 				Suggest:  true,
@@ -1337,6 +1345,14 @@ func init() {
 					&betaOrganizationPluginMarketplacesList,
 					&betaOrganizationPluginMarketplacesValidateArchive,
 					&betaOrganizationPluginMarketplacesValidateRepository,
+				},
+			},
+			{
+				Name:     "beta:organization:academy:enrollments",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAcademyEnrollmentsList,
 				},
 			},
 			{
