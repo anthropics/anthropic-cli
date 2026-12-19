@@ -15,7 +15,12 @@ import (
 	"github.com/anthropics/anthropic-cli/sandboxes/dispatcher/internal/workitem"
 )
 
-func TestHandleAcksOnlyAfterHandoff(t *testing.T) {
+// The queue acks only queued work, and the worker's first heartbeat takes the
+// item out of that state. So the ack must land before the worker can start,
+// which is before the pod holds the work item's secret. An ack that loses
+// that race is refused for good, and the queue keeps the item as delivered
+// but never confirmed.
+func TestHandleStampsAndAcksBeforeTheWorkItemIsSent(t *testing.T) {
 	d, queue, sandboxes := newDispatcher(t, nil)
 	item := &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1", Secret: "st"}
 	podUID := types.UID("pod-" + sandbox.ClaimName("session_1"))
@@ -24,9 +29,17 @@ func TestHandleAcksOnlyAfterHandoff(t *testing.T) {
 	go func() { done <- d.Handle(context.Background(), item) }()
 
 	var got workitem.SessionWorkItem
+	var ackedWhenSent []string
+	var stampedWhenSent types.UID
 	deadline := time.Now().Add(hangAfter)
 	for {
-		status, _ := d.workItems.Collect(podUID, func(a workitem.SessionWorkItem) error { got = a; return nil })
+		status, _ := d.workItems.Collect(podUID, func(a workitem.SessionWorkItem) error {
+			got = a
+			ackedWhenSent = queue.ackedIDs()
+			claim, _ := sandboxes.GetClaim(context.Background(), sandbox.ClaimName("session_1"))
+			stampedWhenSent = claim.HandoffPodUID
+			return nil
+		})
 		if status == workitem.Collected {
 			break
 		}
@@ -34,9 +47,15 @@ func TestHandleAcksOnlyAfterHandoff(t *testing.T) {
 			t.Fatal("no work item appeared for the pod")
 		}
 		if len(queue.ackedIDs()) != 0 {
-			t.Fatal("acked before the pod collected its work item")
+			t.Fatal("acked before the pod asked for its work item")
 		}
 		time.Sleep(time.Millisecond)
+	}
+	if len(ackedWhenSent) != 1 || ackedWhenSent[0] != "work_1" {
+		t.Errorf("acked = %v when the work item was sent, want [work_1]; a worker that holds the secret can start before a later ack lands", ackedWhenSent)
+	}
+	if stampedWhenSent != podUID {
+		t.Errorf("HandoffPodUID = %q when the work item was sent, want %q; a pod that holds the token must be stamped on its claim", stampedWhenSent, podUID)
 	}
 	if got.Secret != "st" || got.WorkID != "work_1" || got.BaseURL != "https://api" || got.EnvironmentID != "env_1" {
 		t.Errorf("work item = %+v", got)
@@ -53,6 +72,93 @@ func TestHandleAcksOnlyAfterHandoff(t *testing.T) {
 	if h, watched := d.handoffOfPod(podUID); !watched || h.claim.SessionID != "session_1" {
 		t.Error("the handed-off pod must be watched for its worker's exit")
 	}
+}
+
+// The queue refuses the ack of an item that is not queued, and no later ack
+// can succeed. The pod is handed the work item all the same: a pod left
+// without one waits for good, and its worker is what finds out what became
+// of the work.
+func TestAnItemTheQueueWillNotAckIsStillHandedToThePod(t *testing.T) {
+	d, queue, _ := newDispatcher(t, nil)
+	queue.notQueued = 1
+	podUID := types.UID("pod-" + sandbox.ClaimName("session_1"))
+	done := make(chan error, 1)
+	go func() { done <- d.Handle(context.Background(), &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}) }()
+	collectWhenPending(t, d, podUID, done)
+	if err := <-done; !errors.Is(err, cmaapi.ErrNotQueued) {
+		t.Fatalf("err = %v, want the queue's refusal of the ack", err)
+	}
+	if acked := queue.ackedIDs(); len(acked) != 0 {
+		t.Errorf("acked = %v", acked)
+	}
+	if h, watched := d.handoffOfPod(podUID); !watched || h.acked {
+		t.Errorf("watch = %+v, %v; want the pod watched with its item unacked", h, watched)
+	}
+}
+
+// An ack that does not reach the API can still succeed later. The pod is
+// sent nothing until it does, so its worker cannot start work the queue
+// still holds as unacked.
+func TestAnAckThatFailsSendsThePodNothingUntilItsNextRequest(t *testing.T) {
+	d, queue, _ := newDispatcher(t, nil)
+	queue.ackFailures = 1
+	podUID := types.UID("pod-" + sandbox.ClaimName("session_1"))
+	done := make(chan error, 1)
+	go func() { done <- d.Handle(context.Background(), &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}) }()
+	if status, err := askUntilPending(t, d, podUID, done); status != workitem.Unconfirmed || err == nil {
+		t.Fatalf("a request whose ack failed came to status %v, err = %v; want Unconfirmed and the ack's error", status, err)
+	}
+	if _, handed := d.workItems.HandedWork("session_1"); handed {
+		t.Fatal("the work item was handed to the pod with its ack still owed")
+	}
+	if status, err := d.workItems.Collect(podUID, func(workitem.SessionWorkItem) error { return nil }); status != workitem.Collected || err != nil {
+		t.Fatalf("the pod's next request came to status %v, err = %v; want Collected", status, err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if acked := queue.ackedIDs(); len(acked) != 1 || acked[0] != "work_1" {
+		t.Errorf("acked = %v, want [work_1]", acked)
+	}
+}
+
+// A handoff that cannot be confirmed before the wait ends is like one the
+// pod never asked for: nothing sent, nothing acked, the item left for the
+// queue to redeliver.
+func TestAHandoffThatIsNeverConfirmedTimesOutUnacked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d, queue, sandboxes := newDispatcher(t, nil)
+		d.Options.HandoffWait = expiringHandoffWait
+		sandboxes.stampFailures = 1 << 20
+		podUID := types.UID("pod-" + sandbox.ClaimName("session_1"))
+		sent := false
+		stop := make(chan struct{})
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				_, _ = d.workItems.Collect(podUID, func(workitem.SessionWorkItem) error { sent = true; return nil })
+				time.Sleep(time.Millisecond)
+			}
+		}()
+		err := d.Handle(context.Background(), &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"})
+		close(stop)
+		<-stopped
+		if !errors.Is(err, ErrHandoffTimeout) {
+			t.Fatalf("err = %v, want ErrHandoffTimeout", err)
+		}
+		if sent || len(queue.ackedIDs()) != 0 {
+			t.Errorf("sent = %v, acked = %v; an unconfirmed handoff must send and ack nothing", sent, queue.ackedIDs())
+		}
+		if len(d.watchedHandoffs()) != 0 {
+			t.Error("a pod that was sent nothing must not stay watched")
+		}
+	})
 }
 
 func TestHandleTimesOutWithoutAck(t *testing.T) {
@@ -161,21 +267,33 @@ func TestHandleHandsARedeliveryToTheReplacementPod(t *testing.T) {
 	}
 }
 
+// cancelWhenThePodAsks cancels a Handle's context as the pod's request for its
+// work item starts to be confirmed: at the second read of the pod, the first
+// being Handle's own before it puts the work item.
+func cancelWhenThePodAsks(sandboxes *fakeSandboxes, cancel context.CancelFunc) {
+	sandboxes.mu.Lock()
+	defer sandboxes.mu.Unlock()
+	sandboxes.onPodOf = func(call int) {
+		if call == 2 {
+			cancel()
+		}
+	}
+}
+
 func TestHandleAcksAfterCancel(t *testing.T) {
-	d, queue, _ := newDispatcher(t, nil)
+	d, queue, sandboxes := newDispatcher(t, nil)
 	item := &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}
 	podUID := types.UID("pod-" + sandbox.ClaimName("session_1"))
 	ctx, cancel := context.WithCancel(context.Background())
+	cancelWhenThePodAsks(sandboxes, cancel)
 	done := make(chan error, 1)
 	go func() { done <- d.Handle(ctx, item) }()
-	if err := deliverWhenPending(t, d, podUID, done, func(workitem.SessionWorkItem) error { cancel(); return nil }); err != nil {
-		t.Fatal(err)
-	}
+	collectWhenPending(t, d, podUID, done)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	if acked := queue.ackedIDs(); len(acked) != 1 {
-		t.Errorf("a pod holding the token must be acked even during shutdown: acked = %v", acked)
+		t.Errorf("a pod whose request is being answered must be acked even during shutdown: acked = %v", acked)
 	}
 }
 
@@ -184,11 +302,10 @@ func TestHandleStampsTheHandoffAfterCancel(t *testing.T) {
 	item := &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}
 	podUID := types.UID("pod-" + sandbox.ClaimName("session_1"))
 	ctx, cancel := context.WithCancel(context.Background())
+	cancelWhenThePodAsks(sandboxes, cancel)
 	done := make(chan error, 1)
 	go func() { done <- d.Handle(ctx, item) }()
-	if err := deliverWhenPending(t, d, podUID, done, func(workitem.SessionWorkItem) error { cancel(); return nil }); err != nil {
-		t.Fatal(err)
-	}
+	collectWhenPending(t, d, podUID, done)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -318,20 +435,17 @@ func TestHandleRecordsTheRestartCountOnTheClaim(t *testing.T) {
 	}
 }
 
-func TestHandleRetriesTheRestartReadAfterCollection(t *testing.T) {
+func TestHandleRetriesTheRestartReadWhenThePodAsks(t *testing.T) {
 	d, queue, sandboxes := newDispatcher(t, nil)
 	podUID := types.UID("pod-" + sandbox.ClaimName("session_1"))
 	done := make(chan error, 1)
 	go func() { done <- d.Handle(context.Background(), &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}) }()
-	if err := deliverWhenPending(t, d, podUID, done, func(workitem.SessionWorkItem) error {
-		sandboxes.mu.Lock()
-		sandboxes.pods["sb-"+sandbox.ClaimName("session_1")].Status.ContainerStatuses = []corev1.ContainerStatus{{Name: sandbox.WorkerContainer, RestartCount: 1}}
-		sandboxes.podOfFailures = 2
-		sandboxes.mu.Unlock()
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	awaitHandoffRecorded(t, d, podUID, done)
+	sandboxes.mu.Lock()
+	sandboxes.pods["sb-"+sandbox.ClaimName("session_1")].Status.ContainerStatuses = []corev1.ContainerStatus{{Name: sandbox.WorkerContainer, RestartCount: 1}}
+	sandboxes.podOfFailures = 2
+	sandboxes.mu.Unlock()
+	collectWhenPending(t, d, podUID, done)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}

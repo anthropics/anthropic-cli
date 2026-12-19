@@ -60,9 +60,10 @@ func ListenAndServe(ctx context.Context, addr, certFile, keyFile string, handler
 	}
 }
 
-// getWorkItem counts a work item as handed out only once its bytes have
-// reached the connection: HEAD, which the GET pattern also matches, would consume
-// it while sending nothing.
+// getWorkItem refuses HEAD, which the GET pattern also matches: it would
+// consume the work item while sending nothing. A work item with a
+// confirmation is sent only after the confirmation succeeds, and the pod is
+// told to come back when it fails.
 func (s *Server) getWorkItem(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "only GET collects a work item", http.StatusMethodNotAllowed)
@@ -86,6 +87,9 @@ func (s *Server) getWorkItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no work item for this pod yet", http.StatusNotFound)
 	case status == workitem.AlreadyCollected:
 		http.Error(w, "this pod's work item is closed", http.StatusGone)
+	case status == workitem.Unconfirmed:
+		s.Logger.Warn("work item not confirmed; keeping it for the pod's retry", "pod_uid", identity.PodUID, "error", err)
+		http.Error(w, "this pod's work item could not be confirmed yet", http.StatusServiceUnavailable)
 	case err != nil:
 		s.Logger.Warn("work item write failed; keeping it for the pod's retry", "pod_uid", identity.PodUID, "error", err)
 	case status == workitem.CollectedAgain:

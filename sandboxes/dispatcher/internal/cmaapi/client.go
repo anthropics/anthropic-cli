@@ -100,8 +100,20 @@ func (c *Client) Poll(ctx context.Context, workerID string, reclaimAfter time.Du
 	return &WorkItem{ID: work.ID, SessionID: work.Data.ID, Secret: work.Secret}, nil
 }
 
+// ErrNotQueued means the queue refused an ack because the work item is not
+// queued: it was acked before, a worker has started it, or it has stopped.
+// Acking it again changes nothing.
+var ErrNotQueued = errors.New("the work item is not queued")
+
+// Ack confirms a polled work item, which takes it out of the queue. The
+// queue acks only queued work and answers 409 for any other; that refusal
+// is returned as ErrNotQueued.
 func (c *Client) Ack(ctx context.Context, workID string) error {
 	_, err := c.api.Beta.Environments.Work.Ack(ctx, workID, anthropic.BetaEnvironmentWorkAckParams{EnvironmentID: c.environmentID})
+	var apiErr *anthropic.Error
+	if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict {
+		return fmt.Errorf("%w: %w", ErrNotQueued, withoutKey(err))
+	}
 	return withoutKey(err)
 }
 

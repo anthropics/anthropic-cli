@@ -1,7 +1,7 @@
 // Package dispatcher runs the serve loop: reconcile the namespace's claims
 // against the API, poll the work queue, give each session a sandbox pod,
-// hand the pod its work item, ack the work item, and suspend or delete the
-// sandbox when its worker exits.
+// ack the work item when the pod asks for it, hand the pod its work item,
+// and suspend or delete the sandbox when its worker exits.
 package dispatcher
 
 import (

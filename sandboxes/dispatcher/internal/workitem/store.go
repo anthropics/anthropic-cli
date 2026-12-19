@@ -34,10 +34,16 @@ const (
 	// AlreadyCollected means the pod collected its work item and the
 	// work item has since been closed.
 	AlreadyCollected
+	// Unconfirmed means the work item's confirmation failed, so nothing was
+	// sent to the pod. The work item stays pending for the pod's retry.
+	Unconfirmed
 )
 
 type openWorkItem struct {
-	item      SessionWorkItem
+	item SessionWorkItem
+	// confirm runs before the first delivery; nil when there is none or once
+	// it has succeeded.
+	confirm   func() error
 	delivered bool
 	taken     chan struct{}
 	// delivering is non-nil while a delivery is in flight and closes when
@@ -69,20 +75,33 @@ func NewStore() *Store {
 // would be acked without ever running. The record of what the pod collected
 // before stays, so a redelivery of that work is still recognized.
 func (s *Store) Put(podUID types.UID, a SessionWorkItem) (<-chan struct{}, bool) {
+	return s.PutWithConfirmation(podUID, a, nil)
+}
+
+// PutWithConfirmation is Put with a confirmation that Collect runs when the
+// pod first asks for the work item, before any of it is sent. The worker
+// cannot reach the API without the work item's secret, so whatever confirm
+// does is done before the worker starts. A confirm that fails sends the pod
+// nothing and runs again on the pod's next request. Once confirm succeeds
+// the work item is handed off, whether or not the bytes then reach the pod:
+// the pod collects it again until they do.
+func (s *Store) PutWithConfirmation(podUID types.UID, a SessionWorkItem, confirm func() error) (<-chan struct{}, bool) {
 	s.lockSettled(podUID)
 	defer s.mu.Unlock()
 	if o, ok := s.openByPod[podUID]; ok && o.delivered {
 		return nil, false
 	}
-	o := &openWorkItem{item: a, taken: make(chan struct{})}
+	o := &openWorkItem{item: a, confirm: confirm, taken: make(chan struct{})}
 	s.openByPod[podUID] = o
 	return o.taken, true
 }
 
-// Collect delivers the pod's open work item through deliver. The first
-// delivery that succeeds hands the work item off; the work item stays open
-// for the same pod until Close. A failed first delivery keeps it pending for
-// the pod's retry.
+// Collect delivers the pod's open work item through deliver, after the work
+// item's confirmation if it has one. A confirmation that fails delivers
+// nothing and keeps the work item pending for the pod's retry. The work item
+// is handed off by its confirmation, or without one by the first delivery
+// that succeeds; it then stays open for the same pod until Close. Without a
+// confirmation, a failed first delivery keeps it pending for the pod's retry.
 func (s *Store) Collect(podUID types.UID, deliver func(SessionWorkItem) error) (Status, error) {
 	s.lockSettled(podUID)
 	o, ok := s.openByPod[podUID]
@@ -94,25 +113,36 @@ func (s *Store) Collect(podUID types.UID, deliver func(SessionWorkItem) error) (
 		return NotPending, nil
 	}
 	o.delivering = make(chan struct{})
+	confirm := o.confirm
 	s.mu.Unlock()
 
-	err := deliver(o.item)
+	var confirmErr, err error
+	if confirm != nil {
+		confirmErr = confirm()
+	}
+	if confirmErr == nil {
+		err = deliver(o.item)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	close(o.delivering)
 	o.delivering = nil
+	if confirmErr != nil {
+		return Unconfirmed, confirmErr
+	}
+	o.confirm = nil
 	if o.delivered {
 		return CollectedAgain, err
 	}
-	if err != nil {
+	if err != nil && confirm == nil {
 		return Collected, err
 	}
 	o.delivered = true
 	s.handed[o.item.SessionID] = o.item.WorkID
 	s.collectedBy[podUID] = true
 	close(o.taken)
-	return Collected, nil
+	return Collected, err
 }
 
 // Close ends a work item the pod has collected, so its later requests are

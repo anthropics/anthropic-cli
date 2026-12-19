@@ -123,6 +123,34 @@ func TestSamePodGetsItsWorkItemUntilClosed(t *testing.T) {
 	}
 }
 
+// A work item with a confirmation is sent only after the confirmation
+// succeeds. Until then the pod is sent no part of it and is told to retry.
+func TestAnUnconfirmedWorkItemIsNotSent(t *testing.T) {
+	var logs strings.Builder
+	srv, store := newServerLoggingTo(t, &logs)
+	confirmed := false
+	store.PutWithConfirmation("pod-a", workitem.SessionWorkItem{SessionID: "session_a", WorkID: "work_a", Secret: "st-secret"}, func() error {
+		if !confirmed {
+			return errors.New("the ack did not reach the API")
+		}
+		return nil
+	})
+	status, body := call(t, srv, http.MethodGet, "/work-item", "tok-a", "")
+	if status != http.StatusServiceUnavailable {
+		t.Fatalf("status %d, want 503 while the work item is unconfirmed", status)
+	}
+	if strings.Contains(body, "st-secret") || strings.Contains(body, "the ack did not reach the API") {
+		t.Errorf("body %q; an unconfirmed request must carry neither the secret nor the confirmation's error", body)
+	}
+	if !strings.Contains(logs.String(), "work item not confirmed") || !strings.Contains(logs.String(), "the ack did not reach the API") {
+		t.Errorf("the failed confirmation was not logged with its error: %s", logs.String())
+	}
+	confirmed = true
+	if status, body := call(t, srv, http.MethodGet, "/work-item", "tok-a", ""); status != http.StatusOK || !strings.Contains(body, `"secret":"st-secret"`) {
+		t.Errorf("the retry = %d %s; want 200 with the work item", status, body)
+	}
+}
+
 func TestRoutingIsExact(t *testing.T) {
 	srv, store := newServer(t)
 	store.Put("pod-a", workitem.SessionWorkItem{SessionID: "session_a"})
