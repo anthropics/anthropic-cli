@@ -53,6 +53,12 @@ func init() {
 				Name:  "format",
 				Usage: "The format for displaying response data (one of: " + strings.Join(OutputFormats, ", ") + ")",
 				Value: "auto",
+				Action: func(_ context.Context, cmd *cli.Command, format string) error {
+					if normalized := strings.ToLower(format); normalized != format {
+						return cmd.Root().Set("format", normalized)
+					}
+					return nil
+				},
 				Validator: func(format string) error {
 					if !slices.Contains(OutputFormats, strings.ToLower(format)) {
 						return fmt.Errorf("format must be one of: %s", strings.Join(OutputFormats, ", "))
