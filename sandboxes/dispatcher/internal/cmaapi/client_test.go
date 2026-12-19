@@ -169,6 +169,30 @@ func TestPollAndAck(t *testing.T) {
 	}
 }
 
+// The queue acks only queued work. Its refusal of any other is told apart
+// from a failure to reach it, since acking again cannot succeed.
+func TestAckOfWorkThatIsNotQueued(t *testing.T) {
+	api := newAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		requireEnvKey(t, r)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]any{"type": "invalid_request_error",
+			"message": "Work `work_1` has `state` \"active\". Only \"queued\" work can be acknowledged."}})
+	})
+	err := api.Ack(context.Background(), "work_1")
+	if !errors.Is(err, ErrNotQueued) {
+		t.Fatalf("err = %v, want ErrNotQueued", err)
+	}
+	if strings.Contains(err.Error(), "key-1") {
+		t.Errorf("err = %v; the environment key must not be in it", err)
+	}
+
+	unreachable := newAPI(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+	if err := unreachable.Ack(context.Background(), "work_1"); err == nil || errors.Is(err, ErrNotQueued) {
+		t.Errorf("err = %v, want an error other than ErrNotQueued for an ack that may succeed later", err)
+	}
+}
+
 func TestPollEmpty(t *testing.T) {
 	api := newAPI(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

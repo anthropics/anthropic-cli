@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"testing"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -21,15 +20,12 @@ func TestHandleCountsRestartsFromTheHandoffOn(t *testing.T) {
 	pod := sandboxes.runningPod(claim, corev1.ContainerStatus{State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}})
 	done := make(chan error, 1)
 	go func() { done <- d.Handle(context.Background(), &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}) }()
-	if err := deliverWhenPending(t, d, pod.UID, done, func(workitem.SessionWorkItem) error {
-		// The worker restarted while it waited for its token.
-		sandboxes.mu.Lock()
-		pod.Status.ContainerStatuses[0].RestartCount = 1
-		sandboxes.mu.Unlock()
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	awaitHandoffRecorded(t, d, pod.UID, done)
+	// The worker restarted while it waited for its token.
+	sandboxes.mu.Lock()
+	pod.Status.ContainerStatuses[0].RestartCount = 1
+	sandboxes.mu.Unlock()
+	collectWhenPending(t, d, pod.UID, done)
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -43,11 +39,14 @@ func TestARestartBeforeTheCollectionKeepsTheAssignment(t *testing.T) {
 	d, queue, sandboxes := newDispatcher(t, fakeSessions{"session_1": cmaapi.SessionAlive})
 	claim, _ := sandboxes.EnsureClaim(context.Background(), "session_1")
 	pod := sandboxes.runningPod(claim, corev1.ContainerStatus{State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}})
+	// The pod's first request cannot be confirmed: its ack does not reach the API.
+	queue.mu.Lock()
+	queue.ackFailures = 1
+	queue.mu.Unlock()
 	done := make(chan error, 1)
 	go func() { done <- d.Handle(context.Background(), &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}) }()
-	notYet := errors.New("not yet")
-	if err := deliverWhenPending(t, d, pod.UID, done, func(workitem.SessionWorkItem) error { return notYet }); !errors.Is(err, notYet) {
-		t.Fatalf("collecting with a delivery that fails returned err = %v, want the delivery's error %v", err, notYet)
+	if status, err := askUntilPending(t, d, pod.UID, done); status != workitem.Unconfirmed || err == nil {
+		t.Fatalf("a request whose ack failed came to status %v, err = %v; want Unconfirmed and the ack's error", status, err)
 	}
 
 	restarted := pod.DeepCopy()
@@ -64,6 +63,31 @@ func TestARestartBeforeTheCollectionKeepsTheAssignment(t *testing.T) {
 	}
 }
 
+// The ack comes before the work item's bytes, so the bytes can be lost after
+// it. The item never comes again from the queue. The pod must get it on its
+// next request.
+func TestAWorkItemLostOnItsWayToThePodIsCollectedAgain(t *testing.T) {
+	d, queue, sandboxes := newDispatcher(t, fakeSessions{"session_1": cmaapi.SessionAlive})
+	claim, _ := sandboxes.EnsureClaim(context.Background(), "session_1")
+	pod := sandboxes.runningPod(claim, corev1.ContainerStatus{State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}})
+	done := make(chan error, 1)
+	go func() { done <- d.Handle(context.Background(), &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}) }()
+	lost := errors.New("connection reset")
+	if err := deliverWhenPending(t, d, pod.UID, done, func(workitem.SessionWorkItem) error { return lost }); !errors.Is(err, lost) {
+		t.Fatalf("collecting with a delivery that fails returned err = %v, want the delivery's error %v", err, lost)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("err = %v, want nil; the handoff was stamped and acked", err)
+	}
+	var got workitem.SessionWorkItem
+	if status, _ := d.workItems.Collect(pod.UID, func(w workitem.SessionWorkItem) error { got = w; return nil }); status != workitem.CollectedAgain || got.WorkID != "work_1" {
+		t.Fatalf("the pod's next request = %v %+v; want the acked work item again", status, got)
+	}
+	if acked := queue.ackedIDs(); len(acked) != 1 {
+		t.Errorf("acked = %v, want the item acked once", acked)
+	}
+}
+
 // An acked item never redelivers, so the ack must wait for the handoff stamp
 // to land on the claim: a dispatcher restarted before the stamp would judge
 // the token-holding pod stale and suspend it mid-turn, losing the turn.
@@ -71,39 +95,40 @@ func TestHandleAcksOnlyOnceTheStampLands(t *testing.T) {
 	d, queue, sandboxes := newDispatcher(t, fakeSessions{"session_1": cmaapi.SessionAlive})
 	claim, _ := sandboxes.EnsureClaim(context.Background(), "session_1")
 	pod := sandboxes.runningPod(claim, corev1.ContainerStatus{State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}})
-	stop := make(chan struct{})
-	defer close(stop)
-	go func() {
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			_, _ = d.workItems.Collect(pod.UID, func(workitem.SessionWorkItem) error { return nil })
-			time.Sleep(time.Millisecond)
-		}
-	}()
-	// The claim store stays unreachable through this delivery and the first
-	// redelivery.
+	// The claim store stays unreachable through the pod's first two requests.
 	sandboxes.mu.Lock()
 	sandboxes.stampFailures = 10
 	sandboxes.mu.Unlock()
+	queue.mu.Lock()
+	queue.onAck = func() {
+		sandboxes.mu.Lock()
+		defer sandboxes.mu.Unlock()
+		if c := sandboxes.claims[claim.Name]; c.HandoffPodUID != pod.UID || c.HandoffRestarts == nil {
+			t.Errorf("acked with HandoffPodUID = %q, HandoffRestarts = %v; want the handoff on the claim before the ack", c.HandoffPodUID, c.HandoffRestarts)
+		}
+	}
+	queue.mu.Unlock()
 	item := &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}
+	done := make(chan error, 1)
+	go func() { done <- d.Handle(context.Background(), item) }()
 	for range 2 {
-		if err := d.Handle(context.Background(), item); !failedWithoutTimeout(err) {
-			t.Fatalf("err = %v, want an error other than a timeout; an item whose handoff stamp did not land must be left for redelivery", err)
+		if status, err := askUntilPending(t, d, pod.UID, done); status != workitem.Unconfirmed || err == nil {
+			t.Fatalf("a request whose handoff stamp did not land came to status %v, err = %v; want Unconfirmed and an error", status, err)
 		}
 	}
 	if acked := queue.ackedIDs(); len(acked) != 0 {
 		t.Fatalf("acked = %v, want no ack while the claim carries no handoff stamp", acked)
 	}
-	// The outage ends: the next redelivery stamps the claim, then acks.
-	if err := d.Handle(context.Background(), item); err != nil {
+	// The outage ends: the pod's next request stamps the claim, then acks,
+	// and only then is answered.
+	if status, err := d.workItems.Collect(pod.UID, func(workitem.SessionWorkItem) error { return nil }); status != workitem.Collected || err != nil {
+		t.Fatalf("the request after the outage came to status %v, err = %v; want Collected", status, err)
+	}
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	if acked := queue.ackedIDs(); len(acked) != 1 {
-		t.Fatalf("acked = %v, want the redelivered item acked once the stamp landed", acked)
+		t.Fatalf("acked = %v, want the item acked once the stamp landed", acked)
 	}
 	stamped, _ := sandboxes.GetClaim(context.Background(), claim.Name)
 	if stamped.HandoffPodUID != pod.UID || stamped.HandoffRestarts == nil {
@@ -123,23 +148,24 @@ func TestHandleAcksOnlyOnceTheStampLands(t *testing.T) {
 	}
 }
 
-// A redelivery arrives minutes after the collection, when the worker may
-// already have run the turn and exited into a kubelet restart. Its stamp
-// must carry the baseline recorded at the collection: re-reading the count
-// would absorb that exit and the watch would never end the session.
+// The queue redelivers an item whose ack it refused. The redelivery arrives
+// minutes after the collection, when the worker may already have run the
+// turn and exited into a kubelet restart. Its stamp must carry the baseline
+// recorded at the collection: re-reading the count would absorb that exit
+// and the watch would never end the session.
 func TestARedeliveryStampsTheRecordedBaseline(t *testing.T) {
 	d, queue, sandboxes := newDispatcher(t, fakeSessions{"session_1": cmaapi.SessionAlive})
 	claim, _ := sandboxes.EnsureClaim(context.Background(), "session_1")
 	pod := sandboxes.runningPod(claim, corev1.ContainerStatus{State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}})
-	sandboxes.mu.Lock()
-	sandboxes.stampFailures = 5
-	sandboxes.mu.Unlock()
+	queue.mu.Lock()
+	queue.notQueued = 1
+	queue.mu.Unlock()
 	item := &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}
 	done := make(chan error, 1)
 	go func() { done <- d.Handle(context.Background(), item) }()
 	collectWhenPending(t, d, pod.UID, done)
-	if err := <-done; !failedWithoutTimeout(err) {
-		t.Fatalf("err = %v, want an error other than a timeout; the item must be left for redelivery while the stamp cannot land", err)
+	if err := <-done; !errors.Is(err, cmaapi.ErrNotQueued) {
+		t.Fatalf("err = %v, want the queue's refusal of the ack", err)
 	}
 	// The worker runs the turn, exits, and the kubelet restarts it.
 	sandboxes.mu.Lock()
@@ -169,44 +195,46 @@ func TestARedeliveryStampsTheRecordedBaseline(t *testing.T) {
 	}
 }
 
-// A worker restart during the token wait plus a failed post-collection
-// re-read leaves the watch with a baseline from before the restart. That
-// baseline must not read as the worker's exit: the pod is mid-turn, and a
-// false suspend would drop the watch and let the redelivery ack the turn
-// without it ever running.
-func TestAStaleBaselineNeverSuspendsTheMidTurnPod(t *testing.T) {
+// A worker restart during the token wait plus a failed re-read when the pod
+// asks leaves the watch with a baseline from before the restart. The pod is
+// sent nothing and the item stays unacked. That baseline must not read as
+// the worker's exit: a false suspend would take the sandbox from a pod that
+// is about to be handed its turn.
+func TestAStaleBaselineNeverSuspendsThePodAwaitingItsWorkItem(t *testing.T) {
 	d, queue, sandboxes := newDispatcher(t, fakeSessions{"session_1": cmaapi.SessionAlive})
 	claim, _ := sandboxes.EnsureClaim(context.Background(), "session_1")
 	pod := sandboxes.runningPod(claim, corev1.ContainerStatus{State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}})
 	item := &cmaapi.WorkItem{ID: "work_1", SessionID: "session_1"}
 	done := make(chan error, 1)
 	go func() { done <- d.Handle(context.Background(), item) }()
-	if err := deliverWhenPending(t, d, pod.UID, done, func(workitem.SessionWorkItem) error {
-		// The worker restarts while it waits for its token, and the
-		// re-read after the collection cannot reach the apiserver.
-		sandboxes.mu.Lock()
-		pod.Status.ContainerStatuses[0].RestartCount = 1
-		pod.Status.ContainerStatuses[0].LastTerminationState = exitedAt(d.Now())
-		sandboxes.podOfFailures = 5
-		sandboxes.mu.Unlock()
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	awaitHandoffRecorded(t, d, pod.UID, done)
+	// The worker restarts while it waits for its token, and the re-read
+	// when the pod asks cannot reach the apiserver.
+	sandboxes.mu.Lock()
+	pod.Status.ContainerStatuses[0].RestartCount = 1
+	pod.Status.ContainerStatuses[0].LastTerminationState = exitedAt(d.Now())
+	sandboxes.podOfFailures = 5
+	sandboxes.mu.Unlock()
+	if status, err := askUntilPending(t, d, pod.UID, done); status != workitem.Unconfirmed || err == nil {
+		t.Fatalf("a request whose handoff could not be recorded came to status %v, err = %v; want Unconfirmed and an error", status, err)
 	}
-	if err := <-done; !failedWithoutTimeout(err) {
-		t.Fatalf("err = %v, want an error other than a timeout; the item must be left for redelivery while the handoff is not recorded", err)
+	if acked := queue.ackedIDs(); len(acked) != 0 {
+		t.Fatalf("acked = %v, want no ack while the handoff is not recorded", acked)
 	}
-	// The restart event arrives; the worker is mid-turn and must be left alone.
+	// The restart event arrives; the worker is waiting for its token and must be left alone.
 	d.PodChanged(context.Background(), pod)
 	if len(sandboxes.suspended) != 0 {
 		t.Fatalf("suspended = %v; a baseline from before the collection must not read a running worker as exited", sandboxes.suspended)
 	}
-	// The redelivered item re-reads the healed apiserver, stamps, and acks.
-	if err := d.Handle(context.Background(), item); err != nil {
+	// The pod's next request re-reads the healed apiserver, stamps, and acks.
+	if status, err := d.workItems.Collect(pod.UID, func(workitem.SessionWorkItem) error { return nil }); status != workitem.Collected || err != nil {
+		t.Fatalf("the request after the outage came to status %v, err = %v; want Collected", status, err)
+	}
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	if acked := queue.ackedIDs(); len(acked) != 1 {
-		t.Fatalf("acked = %v, want the redelivered item acked while its turn runs", acked)
+		t.Fatalf("acked = %v, want the item acked once its handoff was recorded", acked)
 	}
 	stamped, _ := sandboxes.GetClaim(context.Background(), claim.Name)
 	if stamped.HandoffRestarts == nil || *stamped.HandoffRestarts != 1 {

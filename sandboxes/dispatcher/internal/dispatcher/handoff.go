@@ -15,21 +15,28 @@ import (
 	"github.com/anthropics/anthropic-cli/sandboxes/dispatcher/internal/workitem"
 )
 
-// ackTimeout bounds the ack that follows a handoff. The ack runs even when
-// the loop is shutting down, because the pod already holds the token.
+// ackTimeout bounds the ack of a handoff. The ack runs even when the loop is
+// shutting down, because the pod's request for its work item is being answered.
 const ackTimeout = 10 * time.Second
 
-// stampTimeout bounds the post-collection handoff stamp, which runs even
-// when the loop is shutting down, like the ack. It is wider than ackTimeout
-// because the stamp retries transient failures with pauses in between.
+// stampTimeout bounds the handoff stamp, which runs even when the loop is
+// shutting down, like the ack. It is wider than ackTimeout because the stamp
+// retries transient failures with pauses in between.
 const stampTimeout = 30 * time.Second
 
 // ErrHandoffTimeout means the pod never collected its work item within
-// Options.HandoffWait; the item is left unacked for the queue to redeliver.
+// Options.HandoffWait, or none of its requests for it could be confirmed; the
+// item is left unacked for the queue to redeliver.
 var ErrHandoffTimeout = errors.New("the sandbox pod did not collect its work item in time")
 
-// Handle gives item's session a running pod, acks the item once the pod has
-// collected its work item, and watches the pod for its worker's exit.
+// Handle gives item's session a running pod and watches the pod for its
+// worker's exit. When the pod asks for its work item, Handle stamps the
+// handoff on the claim and acks the item, and only then is the work item
+// sent. The worker cannot reach the API without the work item's secret, so
+// it never starts work the queue still holds as unacked. The queue acks only
+// queued work: an ack that arrives after the worker's first heartbeat is
+// refused for good, and the item stays in the queue as delivered but never
+// confirmed.
 func (d *Dispatcher) Handle(ctx context.Context, item *cmaapi.WorkItem) error {
 	waitCtx, cancel := context.WithTimeout(ctx, d.Options.HandoffWait)
 	defer cancel()
@@ -65,12 +72,19 @@ func (d *Dispatcher) Handle(ctx context.Context, item *cmaapi.WorkItem) error {
 	if err := d.recordHandoff(waitCtx, claim, sb, pod.UID); err != nil {
 		return err
 	}
-	taken, opened := d.workItems.Put(pod.UID, workitem.SessionWorkItem{
+	// ackErr is the ack's refusal of an item that was handed off all the
+	// same. confirmHandoff writes it before the store closes taken or lets
+	// Drop return, and Handle reads it only after one of the two.
+	var ackErr error
+	taken, opened := d.workItems.PutWithConfirmation(pod.UID, workitem.SessionWorkItem{
 		SessionID:     item.SessionID,
 		WorkID:        item.ID,
 		Secret:        item.Secret,
 		BaseURL:       d.Options.BaseURL,
 		EnvironmentID: d.Options.EnvironmentID,
+	}, func() (err error) {
+		ackErr, err = d.confirmHandoff(ctx, item, claim, sb, pod.UID)
+		return err
 	})
 	if !opened {
 		d.restoreHandoff(item.SessionID, earlier)
@@ -81,20 +95,38 @@ func (d *Dispatcher) Handle(ctx context.Context, item *cmaapi.WorkItem) error {
 	case <-taken:
 	case <-waitCtx.Done():
 		// Drop reports nothing pending when the pod took the work item in
-		// the same instant the wait ended; the pod then holds the token, so
-		// the item is acked like any handoff.
+		// the same instant the wait ended; the handoff was then confirmed
+		// like any other.
 		if d.workItems.Drop(pod.UID) {
 			d.restoreHandoff(item.SessionID, earlier)
 			return ErrHandoffTimeout
 		}
 	}
-	// The ack waits for the stamp, since an acked item never comes again. A
-	// dispatcher restarted with the claim unstamped would judge the pod that
-	// holds the token stale and suspend it mid-turn.
-	if !d.recordHandoffRetrying(ctx, claim, sb, pod.UID) {
-		return fmt.Errorf("the handoff of session %s could not be recorded on its claim; leaving the item for redelivery", item.SessionID)
+	return ackErr
+}
+
+// confirmHandoff runs when the pod asks for its work item, before any of it
+// is sent: it stamps the handoff on the claim and acks the item. An error
+// sends the pod nothing, leaves the item unacked, and the pod's next request
+// tries again.
+//
+// The ack waits for the stamp, since an acked item never comes again. A
+// dispatcher restarted with the claim unstamped would judge the pod that
+// holds the token stale and suspend it mid-turn.
+//
+// An ack the queue refuses because the item is not queued is returned as
+// ackErr and does not hold the work item back. Acking again cannot succeed,
+// and a pod with no work item would wait for good. The worker finds out
+// what became of the work.
+func (d *Dispatcher) confirmHandoff(ctx context.Context, item *cmaapi.WorkItem, claim *sandbox.SandboxClaim, sb *sandbox.Sandbox, podUID types.UID) (ackErr, err error) {
+	if !d.recordHandoffRetrying(ctx, claim, sb, podUID) {
+		return nil, fmt.Errorf("the handoff of session %s could not be recorded on its claim; not acking the item", item.SessionID)
 	}
-	return d.ack(ctx, item, claim)
+	err = d.ack(ctx, item, claim)
+	if errors.Is(err, cmaapi.ErrNotQueued) {
+		return err, nil
+	}
+	return nil, err
 }
 
 // restampHandoff stamps the watched handoff on the claim before a redelivered
@@ -107,13 +139,13 @@ func (d *Dispatcher) restampHandoff(ctx context.Context, claim *sandbox.SandboxC
 	return d.stampRecordedHandoff(ctx, claim, h)
 }
 
-// ack confirms the item after its pod holds the token. It outlives a
-// cancelled ctx: leaving the item unacked would only redeliver it.
+// ack confirms the item to the queue, which takes it out of the queue. It
+// outlives a cancelled ctx: leaving the item unacked would only redeliver it.
 func (d *Dispatcher) ack(ctx context.Context, item *cmaapi.WorkItem, claim *sandbox.SandboxClaim) error {
 	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ackTimeout)
 	defer cancel()
 	if err := d.queue.Ack(ackCtx, item.ID); err != nil {
-		return fmt.Errorf("acking work item after handoff: %w", err)
+		return fmt.Errorf("acking work item at handoff: %w", err)
 	}
 	d.mu.Lock()
 	if h, ok := d.handoffs[item.SessionID]; ok {
@@ -154,8 +186,8 @@ func handedEarlierWork(earlier *handoff, pod *corev1.Pod) bool {
 }
 
 // recordHandoff watches the session's pod with the worker's restart count read
-// fresh. Handle records before the pod can collect the work item and again
-// after, so a restart while the worker waited is not counted as an exit.
+// fresh. Handle records before the pod can ask for the work item and again
+// when it asks, so a restart while the worker waited is not counted as an exit.
 func (d *Dispatcher) recordHandoff(ctx context.Context, claim *sandbox.SandboxClaim, sb *sandbox.Sandbox, podUID types.UID) error {
 	pod, err := d.sandboxes.PodOf(ctx, sb)
 	if err != nil {
@@ -169,15 +201,15 @@ func (d *Dispatcher) recordHandoff(ctx context.Context, claim *sandbox.SandboxCl
 	return nil
 }
 
-// recordHandoffRetrying re-reads the worker's restart count after the
-// collection, so a restart during the token wait is not later judged an exit,
-// and reports whether the claim was stamped. It outlives a cancelled ctx.
+// recordHandoffRetrying re-reads the worker's restart count when the pod asks
+// for its work item, so a restart during the token wait is not later judged an
+// exit, and reports whether the claim was stamped. It outlives a cancelled ctx.
 func (d *Dispatcher) recordHandoffRetrying(ctx context.Context, claim *sandbox.SandboxClaim, sb *sandbox.Sandbox, podUID types.UID) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stampTimeout)
 	defer cancel()
 	if err := d.retryTransient(ctx, func() error { return d.recordHandoff(ctx, claim, sb, podUID) }); err != nil {
 		d.markRestartsPreCollection(claim.SessionID)
-		d.logger.Warn("re-reading the worker's restart count after the collection", "pod", sb.PodName, "error", err)
+		d.logger.Warn("re-reading the worker's restart count at the collection", "pod", sb.PodName, "error", err)
 		return false
 	}
 	return d.stampRecordedHandoff(ctx, claim, d.handoffOfSession(claim.SessionID))

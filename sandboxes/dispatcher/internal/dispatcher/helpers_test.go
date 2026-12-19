@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -24,6 +25,13 @@ func ptr[T any](v T) *T { return &v }
 type fakeQueue struct {
 	mu    sync.Mutex
 	acked []string
+	// ackFailures makes that many Ack calls fail before they succeed, as an
+	// unreachable API does. notQueued makes that many be refused the way the
+	// queue refuses work a worker has already started.
+	ackFailures int
+	notQueued   int
+	// onAck runs on each Ack, before it is counted.
+	onAck func()
 }
 
 func (q *fakeQueue) Poll(context.Context, string, time.Duration) (*cmaapi.WorkItem, error) {
@@ -33,6 +41,17 @@ func (q *fakeQueue) Poll(context.Context, string, time.Duration) (*cmaapi.WorkIt
 func (q *fakeQueue) Ack(_ context.Context, workID string) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.onAck != nil {
+		q.onAck()
+	}
+	if q.ackFailures > 0 {
+		q.ackFailures--
+		return errors.New("transient")
+	}
+	if q.notQueued > 0 {
+		q.notQueued--
+		return fmt.Errorf("%w: 409 Conflict", cmaapi.ErrNotQueued)
+	}
 	q.acked = append(q.acked, workID)
 	return nil
 }
@@ -70,6 +89,9 @@ type fakeSandboxes struct {
 	// onSandboxOf runs under the lock on each SandboxOf: a hook for changes
 	// that land between a sweep's listing and its per-claim reads.
 	onSandboxOf func(*sandbox.SandboxClaim)
+	// onPodOf runs on each PodOf with the call's number, counted from 1.
+	onPodOf func(call int)
+	podOfs  int
 	// podOfFailures makes that many PodOf calls fail before they succeed;
 	// sandboxOfFailures, suspendFailures and stampFailures do the same for
 	// their calls.
@@ -164,6 +186,13 @@ func (f *fakeSandboxes) SandboxOf(_ context.Context, claim *sandbox.SandboxClaim
 }
 
 func (f *fakeSandboxes) PodOf(ctx context.Context, sb *sandbox.Sandbox) (*corev1.Pod, error) {
+	f.mu.Lock()
+	f.podOfs++
+	call, onPodOf := f.podOfs, f.onPodOf
+	f.mu.Unlock()
+	if onPodOf != nil {
+		onPodOf(call)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -268,6 +297,52 @@ func deliverWhenPending(t *testing.T, d *Dispatcher, podUID types.UID, handle <-
 		select {
 		case err := <-handle:
 			t.Fatalf("Handle returned %v before pod %s collected its work item", err, podUID)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no work item appeared for pod %s within %v", podUID, hangAfter)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// awaitHandoffRecorded returns once Handle, running in the background, watches
+// podUID. Handle has then read the worker's restart count for the first time,
+// and the pod has not asked for its work item: what a test changes next is
+// what happened while the worker waited for its token.
+func awaitHandoffRecorded(t *testing.T, d *Dispatcher, podUID types.UID, handle <-chan error) {
+	t.Helper()
+	deadline := time.Now().Add(hangAfter)
+	for {
+		if _, watched := d.handoffOfPod(podUID); watched {
+			return
+		}
+		select {
+		case err := <-handle:
+			t.Fatalf("Handle returned %v before it watched pod %s", err, podUID)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Handle did not watch pod %s within %v", podUID, hangAfter)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// askUntilPending asks for podUID's work item until Handle, running in the
+// background, has put it, and returns what that request came to. A delivery
+// always succeeds.
+func askUntilPending(t *testing.T, d *Dispatcher, podUID types.UID, handle <-chan error) (workitem.Status, error) {
+	t.Helper()
+	deadline := time.Now().Add(hangAfter)
+	for {
+		status, err := d.workItems.Collect(podUID, func(workitem.SessionWorkItem) error { return nil })
+		if status != workitem.NotPending {
+			return status, err
+		}
+		select {
+		case err := <-handle:
+			t.Fatalf("Handle returned %v before pod %s asked for its work item", err, podUID)
 		default:
 		}
 		if time.Now().After(deadline) {

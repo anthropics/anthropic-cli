@@ -195,3 +195,124 @@ func TestPutLeavesAnOpenDeliveredWorkItem(t *testing.T) {
 		t.Error("Put after Close must open the new work item")
 	}
 }
+
+func TestAConfirmationRunsBeforeTheFirstDeliveryOnly(t *testing.T) {
+	s := NewStore()
+	var order []string
+	taken, ok := s.PutWithConfirmation("pod-1", SessionWorkItem{SessionID: "session_1", WorkID: "work_1"}, func() error {
+		order = append(order, "confirm")
+		return nil
+	})
+	if !ok {
+		t.Fatal("PutWithConfirmation refused")
+	}
+	deliver := func(SessionWorkItem) error { order = append(order, "deliver"); return nil }
+	if status, err := s.Collect("pod-1", deliver); status != Collected || err != nil {
+		t.Fatalf("first Collect = %v, %v", status, err)
+	}
+	select {
+	case <-taken:
+	default:
+		t.Error("taken not closed after the confirmed Collect")
+	}
+	if status, err := s.Collect("pod-1", deliver); status != CollectedAgain || err != nil {
+		t.Fatalf("second Collect = %v, %v", status, err)
+	}
+	if want := []string{"confirm", "deliver", "deliver"}; len(order) != len(want) || order[0] != want[0] || order[1] != want[1] || order[2] != want[2] {
+		t.Errorf("order = %v, want %v: the confirmation runs once, before anything is delivered", order, want)
+	}
+}
+
+func TestAFailedConfirmationDeliversNothingAndRunsAgain(t *testing.T) {
+	s := NewStore()
+	refused := errors.New("not confirmed")
+	confirmations := 0
+	taken, _ := s.PutWithConfirmation("pod-1", SessionWorkItem{SessionID: "session_1", WorkID: "work_1"}, func() error {
+		confirmations++
+		if confirmations == 1 {
+			return refused
+		}
+		return nil
+	})
+	delivered := 0
+	deliver := func(SessionWorkItem) error { delivered++; return nil }
+	if status, err := s.Collect("pod-1", deliver); status != Unconfirmed || !errors.Is(err, refused) {
+		t.Fatalf("Collect with a failing confirmation = %v, %v; want Unconfirmed and the confirmation's error", status, err)
+	}
+	if delivered != 0 {
+		t.Fatal("a work item whose confirmation failed was delivered")
+	}
+	select {
+	case <-taken:
+		t.Fatal("taken closed by an unconfirmed Collect")
+	default:
+	}
+	if _, handed := s.HandedWork("session_1"); handed {
+		t.Error("an unconfirmed work item must not count as handed")
+	}
+	if status, err := s.Collect("pod-1", deliver); status != Collected || err != nil || delivered != 1 || confirmations != 2 {
+		t.Fatalf("the retry = %v, %v with %d deliveries and %d confirmations; want it confirmed again and delivered", status, err, delivered, confirmations)
+	}
+	if s.Drop("pod-1") {
+		t.Error("Drop after the confirmed collection must report nothing pending")
+	}
+}
+
+func TestAnUnconfirmedWorkItemIsStillDroppable(t *testing.T) {
+	s := NewStore()
+	s.PutWithConfirmation("pod-1", SessionWorkItem{SessionID: "session_1"}, func() error { return errors.New("not confirmed") })
+	if _, status, _ := collect(s, "pod-1"); status != Unconfirmed {
+		t.Fatalf("Collect: status %v, want Unconfirmed", status)
+	}
+	if !s.Drop("pod-1") {
+		t.Fatal("Drop of an unconfirmed work item must report it was pending")
+	}
+	if _, status, _ := collect(s, "pod-1"); status != NotPending {
+		t.Errorf("Collect after Drop: status %v, want NotPending", status)
+	}
+}
+
+// What the confirmation did cannot be undone, so once it succeeds the work
+// item is the pod's, even when its bytes do not arrive.
+func TestAConfirmedWorkItemIsHandedOffEvenWhenItsDeliveryFails(t *testing.T) {
+	s := NewStore()
+	confirmations := 0
+	taken, _ := s.PutWithConfirmation("pod-1", SessionWorkItem{SessionID: "session_1", WorkID: "work_1"}, func() error { confirmations++; return nil })
+	lost := errors.New("connection reset")
+	if status, err := s.Collect("pod-1", func(SessionWorkItem) error { return lost }); status != Collected || !errors.Is(err, lost) {
+		t.Fatalf("Collect with a failing delivery = %v, %v; want Collected and the delivery's error", status, err)
+	}
+	select {
+	case <-taken:
+	default:
+		t.Error("taken not closed by the confirmation")
+	}
+	if s.Drop("pod-1") {
+		t.Error("Drop must not take a confirmed work item from its pod")
+	}
+	if _, ok := s.Put("pod-1", SessionWorkItem{SessionID: "session_1", WorkID: "work_2"}); ok {
+		t.Error("Put must not replace a confirmed work item")
+	}
+	got, status, err := collect(s, "pod-1")
+	if status != CollectedAgain || err != nil || got.WorkID != "work_1" || confirmations != 1 {
+		t.Errorf("the retry = %+v, %v, %v with %d confirmations; want the same work item, confirmed once", got, status, err, confirmations)
+	}
+}
+
+// Without a confirmation nothing is owed to the pod until it has the bytes.
+func TestAFailedFirstDeliveryWithoutAConfirmationStaysPending(t *testing.T) {
+	s := NewStore()
+	taken, _ := s.Put("pod-1", SessionWorkItem{SessionID: "session_1", WorkID: "work_1"})
+	lost := errors.New("connection reset")
+	if status, err := s.Collect("pod-1", func(SessionWorkItem) error { return lost }); status != Collected || !errors.Is(err, lost) {
+		t.Fatalf("Collect with a failing delivery = %v, %v", status, err)
+	}
+	select {
+	case <-taken:
+		t.Fatal("taken closed by a delivery that failed")
+	default:
+	}
+	if !s.Drop("pod-1") {
+		t.Error("Drop must report the undelivered work item as pending")
+	}
+}
