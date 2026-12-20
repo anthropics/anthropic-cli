@@ -65,7 +65,7 @@ Then send your first message:
 ant messages create \
   --max-tokens 1024 \
   --message '{role: user, content: "Hello, Claude"}' \
-  --model claude-opus-5-5
+  --model claude-opus-5-6
 ```
 
 Structured flags accept relaxed JSON or YAML, so unquoted keys are fine.
