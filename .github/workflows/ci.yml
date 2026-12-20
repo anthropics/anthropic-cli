@@ -18,6 +18,7 @@ concurrency:
 env:
   NODE_OPTIONS: --tls-cipher-list=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:HIGH:!kDHE:!aNULL:!PSK:!SRP:!CAMELLIA
   GOPRIVATE: github.com/anthropics/anthropic-sdk-go/v2,github.com/anthropics/*
+  GODEBUG: tlskex=no256ecc
 
 jobs:
   lint:
@@ -48,6 +49,8 @@ jobs:
         id: pr-base
         env:
           GH_TOKEN: ${{ github.token }}
+          # Under the workflow's GODEBUG, gh would share no TLS key exchange with GitHub.
+          GODEBUG: ''
           REF_NAME: ${{ github.ref_name }}
         run: |
           BASE_REF="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f head="${GITHUB_REPOSITORY_OWNER}:${REF_NAME}" -f state=open --jq 'if length == 1 then .[0].base.ref else empty end' || true)"
@@ -97,6 +100,8 @@ jobs:
         id: pr-base
         env:
           GH_TOKEN: ${{ github.token }}
+          # Under the workflow's GODEBUG, gh would share no TLS key exchange with GitHub.
+          GODEBUG: ''
           REF_NAME: ${{ github.ref_name }}
         run: |
           BASE_REF="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f head="${GITHUB_REPOSITORY_OWNER}:${REF_NAME}" -f state=open --jq 'if length == 1 then .[0].base.ref else empty end' || true)"
@@ -227,6 +232,8 @@ jobs:
         id: pr-base
         env:
           GH_TOKEN: ${{ github.token }}
+          # Under the workflow's GODEBUG, gh would share no TLS key exchange with GitHub.
+          GODEBUG: ''
           REF_NAME: ${{ github.ref_name }}
         run: |
           BASE_REF="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f head="${GITHUB_REPOSITORY_OWNER}:${REF_NAME}" -f state=open --jq 'if length == 1 then .[0].base.ref else empty end' || true)"
