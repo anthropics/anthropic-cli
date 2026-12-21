@@ -31,6 +31,8 @@ func TestBetaMessagesCreate(t *testing.T) {
 			"--metadata", "{user_id: 13803d75-b4b5-4c3e-b2a2-6f21399b021b}",
 			"--output-config", "{effort: low, format: {schema: {foo: bar}, type: json_schema}, task_budget: {total: 1024, type: tokens, remaining: 0}}",
 			"--output-format", "{schema: {foo: bar}, type: json_schema}",
+			"--resumption", "{type: enabled, token: token}",
+			"--server-timeout-minutes", "15",
 			"--service-tier", "auto",
 			"--speed", "standard",
 			"--stop-sequence", "string",
@@ -82,6 +84,8 @@ func TestBetaMessagesCreate(t *testing.T) {
 			"--output-config.task-budget", "{total: 1024, type: tokens, remaining: 0}",
 			"--output-format.schema", "{foo: bar}",
 			"--output-format.type", "json_schema",
+			"--resumption", "{type: enabled, token: token}",
+			"--server-timeout-minutes", "15",
 			"--service-tier", "auto",
 			"--speed", "standard",
 			"--stop-sequence", "string",
@@ -177,6 +181,10 @@ func TestBetaMessagesCreate(t *testing.T) {
 			"  schema:\n" +
 			"    foo: bar\n" +
 			"  type: json_schema\n" +
+			"resumption:\n" +
+			"  type: enabled\n" +
+			"  token: token\n" +
+			"server_timeout_minutes: 15\n" +
 			"service_tier: auto\n" +
 			"speed: standard\n" +
 			"stop_sequences:\n" +
@@ -258,6 +266,7 @@ func TestBetaMessagesCountTokens(t *testing.T) {
 			"--mcp-server", "{name: name, type: url, url: url, authorization_token: authorization_token, tool_configuration: {allowed_tools: [string], enabled: true}}",
 			"--output-config", "{effort: low, format: {schema: {foo: bar}, type: json_schema}, task_budget: {total: 1024, type: tokens, remaining: 0}}",
 			"--output-format", "{schema: {foo: bar}, type: json_schema}",
+			"--resumption", "{type: enabled, token: token}",
 			"--speed", "standard",
 			"--system", "[{text: Today's date is 2024-06-01., type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
 			"--thinking", "{type: adaptive, block_binding: {prefix_mismatch_behavior: error}, display: summarized}",
@@ -297,6 +306,7 @@ func TestBetaMessagesCountTokens(t *testing.T) {
 			"--output-config.task-budget", "{total: 1024, type: tokens, remaining: 0}",
 			"--output-format.schema", "{foo: bar}",
 			"--output-format.type", "json_schema",
+			"--resumption", "{type: enabled, token: token}",
 			"--speed", "standard",
 			"--system", "[{text: Today's date is 2024-06-01., type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
 			"--thinking", "{type: adaptive, block_binding: {prefix_mismatch_behavior: error}, display: summarized}",
@@ -374,6 +384,9 @@ func TestBetaMessagesCountTokens(t *testing.T) {
 			"  schema:\n" +
 			"    foo: bar\n" +
 			"  type: json_schema\n" +
+			"resumption:\n" +
+			"  type: enabled\n" +
+			"  token: token\n" +
 			"speed: standard\n" +
 			"system:\n" +
 			"  - text: Today's date is 2024-06-01.\n" +
