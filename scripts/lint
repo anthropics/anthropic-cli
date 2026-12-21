@@ -9,3 +9,20 @@ export GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/anthropics/anthropic-sdk-g
 
 echo "==> Running Go build"
 go build ./...
+
+echo "==> Checking that a release build drops unused methods"
+tags="$(sed -n 's/^ *tags: \[\(.*\)\]/\1/p' .goreleaser.yml | tr -d ' \r' | sort -u)"
+out="$(mktemp -d)"
+trap 'rm -rf "$out"' EXIT
+if ! go build -tags "$tags" -ldflags='-s -w -dumpdep' -o "$out/cli" ./cmd/ant 2>"$out/deps"; then
+  grep -av ' -> ' "$out/deps" >&2
+  exit 1
+fi
+if grep -a -m1 '<ReflectMethod>' "$out/deps" >&2; then
+  echo "The function above looks up methods by reflection, so Go keeps unused ones and the binary grows." >&2
+  echo "To find the cause, follow the 'caller -> callee' lines back from it in deps.txt:" >&2
+  echo "  go build -tags $tags -ldflags=-dumpdep ./cmd/ant 2>deps.txt" >&2
+  exit 1
+fi
+# The tags change how help is printed, and the tests run without them.
+"$out/cli" --help >/dev/null

@@ -21,6 +21,8 @@ func main() {
 
 	if slices.Contains(os.Args, "__complete") {
 		prepareForAutocomplete(app)
+	} else {
+		os.Args = cmd.NormalizeArgs(app, os.Args)
 	}
 
 	if err := app.Run(context.Background(), os.Args); err != nil {

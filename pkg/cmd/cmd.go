@@ -12,7 +12,6 @@ import (
 
 	"github.com/anthropics/anthropic-cli/v2/internal/autocomplete"
 	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
-	docs "github.com/urfave/cli-docs/v3"
 	"github.com/urfave/cli/v3"
 )
 
@@ -201,7 +200,6 @@ func init() {
 					&organizationAPIKeysRetrieve,
 					&organizationAPIKeysUpdate,
 					&organizationAPIKeysList,
-					&organizationAPIKeysDelete,
 				},
 			},
 			{
@@ -545,6 +543,14 @@ func init() {
 					&organizationTelemetryDestinationsWorkspacesList,
 					&organizationTelemetryDestinationsWorkspacesAdd,
 					&organizationTelemetryDestinationsWorkspacesRemove,
+				},
+			},
+			{
+				Name:     "organization:academy:enrollments",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAcademyEnrollmentsList,
 				},
 			},
 			{
@@ -920,7 +926,6 @@ func init() {
 					&betaOrganizationAPIKeysRetrieve,
 					&betaOrganizationAPIKeysUpdate,
 					&betaOrganizationAPIKeysList,
-					&betaOrganizationAPIKeysDelete,
 				},
 			},
 			{
@@ -1343,6 +1348,14 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:academy:enrollments",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAcademyEnrollmentsList,
+				},
+			},
+			{
 				Name:     "beta:organization:connectors",
 				Category: "API RESOURCE",
 				Suggest:  true,
@@ -1660,10 +1673,9 @@ func init() {
 						Value:   true,
 					},
 					&cli.BoolFlag{
-						Name:    "text",
-						Aliases: []string{"z"},
-						Usage:   "output uncompressed text files",
-						Value:   false,
+						Name:  "text",
+						Usage: "output uncompressed text files",
+						Value: false,
 					},
 				},
 			},
@@ -1680,21 +1692,16 @@ func init() {
 				Action:          autocomplete.OutputCompletionScript,
 			},
 		},
-		HideHelpCommand: true,
 	}
 	setLipGlossColorProfile()
-	Command.Metadata = map[string]any{"EnvironmentVariables": environmentVariables}
-	Command.CustomRootCommandHelpTemplate = cli.RootCommandHelpTemplate + environmentVariablesHelp
-	docs.MarkdownDocTemplate += environmentVariablesManpage
+	cli.HelpPrinter = printHelp
+	cli.ShowSubcommandHelp = showSubcommandHelp
 }
 
 func generateManpages(ctx context.Context, c *cli.Command) error {
-	manpage, err := docs.ToManWithSection(Command, 1)
-	if err != nil {
-		return err
-	}
+	manpage := renderManpage(Command)
 	dir := c.String("output")
-	err = os.MkdirAll(filepath.Join(dir, "man1"), 0755)
+	err := os.MkdirAll(filepath.Join(dir, "man1"), 0755)
 	if err != nil {
 		// handle error
 	}

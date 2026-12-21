@@ -1545,7 +1545,6 @@ func TestApplyStdinDataToFlagsNestedObject(t *testing.T) {
 		},
 	}
 
-	// These subtests don't run in parallel, because in urfave/cli v3.4.1 each Run resets the global HelpFlag.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			name := &Flag[string]{Name: "name", BodyPath: "name"}

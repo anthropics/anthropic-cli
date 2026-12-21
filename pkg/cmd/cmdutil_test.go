@@ -22,7 +22,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
-	docs "github.com/urfave/cli-docs/v3"
 	"github.com/urfave/cli/v3"
 
 	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
@@ -41,10 +40,9 @@ func TestHelpAndManpageListVariablesAddedAfterInit(t *testing.T) {
 	})
 
 	helpErr := Command.Run(t.Context(), []string{Command.Name, "--help"})
-	manpage, manpageErr := docs.ToManWithSection(Command, 1)
+	manpage := renderManpage(Command)
 
 	require.NoError(t, helpErr)
-	require.NoError(t, manpageErr)
 	assert.Contains(t, help.String(), "Added by hand-written code")
 	assert.Contains(t, manpage, "Added by hand-written code")
 }

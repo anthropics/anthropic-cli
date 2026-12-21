@@ -14,7 +14,7 @@ import (
 
 var betaComplianceReviewItemsRetrieve = cli.Command{
 	Name:    "retrieve",
-	Usage:   "Read one message that Anthropic flagged for your organization to review, with\nits request and response.",
+	Usage:   "Get a message that Anthropic flagged for your organization to review, including\nits request and response. If the message was recorded with a user profile, send\nthe profile's ID in the `anthropic-user-profile-id` header.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
