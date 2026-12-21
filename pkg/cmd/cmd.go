@@ -1521,6 +1521,7 @@ func init() {
 				Category: "API RESOURCE",
 				Suggest:  true,
 				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesCreate,
 					&betaOrganizationClaudeTagBundlesRetrieve,
 					&betaOrganizationClaudeTagBundlesUpdate,
 					&betaOrganizationClaudeTagBundlesList,
