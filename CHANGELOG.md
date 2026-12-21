@@ -1,5 +1,36 @@
 # Changelog
 
+## [2.23.0](https://github.com/anthropics/anthropic-cli/compare/v2.22.0...v2.23.0) (2026-12-21)
+
+### Features
+
+* **api:** add claude-opus-5-6, claude-sonnet-5-6, the schema_enforcement_failed stop reason, and thinking titles (beta)
+* **api:** add support for Academy enrollments
+* **api:** remove the endpoint that deletes Admin API keys
+
+
+### Bug Fixes
+
+* **cli:** keep the webhook signing key out of generated man pages
+* **cli:** stop ignoring arguments that follow an empty one
+
+  They now take effect, including command names, IDs and flags such as `--dry-run`, `--yes` and `--prune`. `ant help` also works now.
+
+
+### Performance Improvements
+
+* **cli:** make the release binaries smaller
+
+
+### Chores
+
+* bump go sdk to v2.26.0
+
+
+### Documentation
+
+* **api:** say which credentials can read a compliance review item
+
 ## [2.22.0](https://github.com/anthropics/anthropic-cli/compare/v2.21.0...v2.22.0) (2026-12-18)
 
 ### Features
