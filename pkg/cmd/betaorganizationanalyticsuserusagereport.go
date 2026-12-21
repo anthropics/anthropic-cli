@@ -25,7 +25,7 @@ var betaOrganizationAnalyticsUserUsageReportList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "bucket-width",
-			Usage:     "Time-bucket granularity. When set, each row's `starting_at` and `ending_at` are populated and one actor may span several rows (one per time bucket with usage). The time bucket counts toward `limit`, so one page can return multiple rows for the same actor. `ending_at` is required when `bucket_width` is set, and with `bucket_width=\"1m\"` the range may span at most 24 hours. When omitted, each row aggregates the full `[starting_at, ending_at)` range.\n\nAllowed values: \"1d\", \"1h\", \"1m\".",
+			Usage:     "Time-bucket granularity. When set, each row's `starting_at` and `ending_at` are populated and one actor may span several rows (one per time bucket with usage). The time bucket counts toward `limit`, so one page can return multiple rows for the same actor. `ending_at` is required when `bucket_width` is set, and with `bucket_width=\"1m\"` the range may span at most 24 hours. When omitted, each row aggregates the requested range with `starting_at` and `ending_at` each rounded down to the hour.\n\nAllowed values: \"1d\", \"1h\", \"1m\".",
 			QueryPath: "bucket_width",
 		},
 		&requestflag.Flag[[]string]{
@@ -45,7 +45,7 @@ var betaOrganizationAnalyticsUserUsageReportList = cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:      "ending-at",
-			Usage:     "End of range, exclusive. When omitted, defaults to the earlier of now and `starting_at` + 31 days. The range may span at most 31 days.",
+			Usage:     "End of range, exclusive. When omitted, defaults to the earlier of now and `starting_at` + 31 days. The range may span at most 31 days. A `starting_at` or `ending_at` in the last second of a minute, such as 23:59:59, counts as the start of the next minute.",
 			QueryPath: "ending_at",
 		},
 		&requestflag.Flag[bool]{
