@@ -45,7 +45,7 @@ var betaOrganizationClaudeTagBundlesCreate = cli.Command{
 
 var betaOrganizationClaudeTagBundlesRetrieve = cli.Command{
 	Name:    "retrieve",
-	Usage:   "Get one Bundle. What the Bundle grants is not returned. Get Bundle Plugins and\nGet Bundle Repositories return its Plugins and repositories.",
+	Usage:   "Get one Bundle. What the Bundle grants is not returned. Get Bundle Plugins, Get\nBundle Repositories, List Bundle Credentials, and List Bundle Domains return its\nPlugins, repositories, credentials (without any secret), and domains.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

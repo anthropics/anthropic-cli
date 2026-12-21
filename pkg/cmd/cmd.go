@@ -1546,6 +1546,30 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:claude-tag:bundles:credentials",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesCredentialsCreate,
+					&betaOrganizationClaudeTagBundlesCredentialsRetrieve,
+					&betaOrganizationClaudeTagBundlesCredentialsUpdate,
+					&betaOrganizationClaudeTagBundlesCredentialsList,
+					&betaOrganizationClaudeTagBundlesCredentialsDelete,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:bundles:domains",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesDomainsCreate,
+					&betaOrganizationClaudeTagBundlesDomainsRetrieve,
+					&betaOrganizationClaudeTagBundlesDomainsUpdate,
+					&betaOrganizationClaudeTagBundlesDomainsList,
+					&betaOrganizationClaudeTagBundlesDomainsDelete,
+				},
+			},
+			{
 				Name:     "beta:organization:claude-tag:bundles:targets",
 				Category: "API RESOURCE",
 				Suggest:  true,
