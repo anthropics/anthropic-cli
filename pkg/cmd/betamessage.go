@@ -100,6 +100,16 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "Deprecated: Use `output_config.format` instead. This parameter will be removed in a future release. A schema to specify Claude's output format in responses. `output_config.format` replaces this parameter. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
 			BodyPath: "output_format",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "resumption",
+			Usage:    "With `{\"type\": \"enabled\"}`, a response that stops at `max_tokens`, the server timeout, `pause_turn` or a refusal leaves any incomplete block out of `content`, and `stop_details.resumption` says whether a token continues the turn. After a refusal, the token is for another model. `{\"type\": \"disabled\"}`, the default, returns no token.",
+			BodyPath: "resumption",
+		},
+		&requestflag.Flag[*int64]{
+			Name:     "server-timeout-minutes",
+			Usage:    "How many minutes the server works on the request: an integer from 15 to 60. The default is 60. The value is an upper bound and is not precise. A request that is still running at the timeout ends in a `timeout_error`. With `resumption` enabled, it ends with `stop_reason: \"server_timeout\"` instead, unless it has no new output or the server cannot stop it cleanly. A client that enables `resumption` can set its own timeout to the same value.",
+			BodyPath: "server_timeout_minutes",
+		},
 		&requestflag.Flag[string]{
 			Name:     "service-tier",
 			Usage:    "Determines whether to use priority capacity (if available) or standard capacity for this request.\n\nAnthropic offers different levels of service for your API requests. See [service-tiers](https://platform.claude.com/docs/en/api/service-tiers) for details.\n\nAllowed values: \"auto\", \"standard_only\".",
@@ -320,6 +330,18 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "output-format.type",
 			Usage:      `Allowed values: "json_schema".`,
 			InnerField: "type",
+		},
+	},
+	"resumption": {
+		&requestflag.InnerFlag[string]{
+			Name:       "resumption.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
+		},
+		&requestflag.InnerFlag[*string]{
+			Name:       "resumption.token",
+			Usage:      "The token in `stop_details.resumption` of the response that this request continues.",
+			InnerField: "token",
 		},
 	},
 	"thinking": {
@@ -584,6 +606,11 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "Deprecated: Use `output_config.format` instead. This parameter will be removed in a future release. A schema to specify Claude's output format in responses. `output_config.format` replaces this parameter. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
 			BodyPath: "output_format",
 		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "resumption",
+			Usage:    "Accepted here so that you can count the request that continues a paused turn. The request must match the paused request in the fields that this endpoint accepts. The block that the token stands for is counted. Counting does not use the token up.",
+			BodyPath: "resumption",
+		},
 		&requestflag.Flag[*string]{
 			Name:     "speed",
 			Usage:    "The inference speed mode for this request. `\"fast\"` enables high output-tokens-per-second inference.\n\nSome models require the `fast-mode-2026-02-01` beta header when `speed` is `\"fast\"`. See [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for which models.\n\nAllowed values: \"standard\", \"fast\".",
@@ -742,6 +769,18 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 			Name:       "output-format.type",
 			Usage:      `Allowed values: "json_schema".`,
 			InnerField: "type",
+		},
+	},
+	"resumption": {
+		&requestflag.InnerFlag[string]{
+			Name:       "resumption.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
+		},
+		&requestflag.InnerFlag[*string]{
+			Name:       "resumption.token",
+			Usage:      "The token in `stop_details.resumption` of the response that this request continues.",
+			InnerField: "token",
 		},
 	},
 	"thinking": {

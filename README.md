@@ -106,7 +106,7 @@ export ANTHROPIC_FOUNDRY_API_KEY=...
 ant messages create \
   --max-tokens 1024 \
   --message '{role: user, content: "Hello, Claude"}' \
-  --model claude-opus-5-5
+  --model claude-opus-5-6
 ```
 
 `--model` takes the name of your deployment, which defaults to the model ID. To use Microsoft Entra ID instead of an API key, set an access token:
@@ -130,7 +130,7 @@ ant beta:bedrock:agents list
 
 `--bedrock-region` also sets the region. Nothing else selects Bedrock: `AWS_REGION`, `AWS_PROFILE` and `AWS_BEARER_TOKEN_BEDROCK` on their own don't, since AWS machines set them for other tools. Any credentials the AWS default credential chain finds are used, including `AWS_PROFILE`, environment keys and an IAM role. If `AWS_BEARER_TOKEN_BEDROCK` is set, the CLI sends its value as a bearer token instead of signing requests, so unset it to sign with AWS credentials. `ANTHROPIC_API_KEY`, an auth token, a profile named with `--profile`, Google Cloud settings, AWS settings and Foundry settings take precedence, and `ant auth status` shows which is in use.
 
-The `beta:bedrock:*` commands go to `https://bedrock.{region}.amazonaws.com/anthropic`. They run only on Bedrock: when other credentials are in use, they stop before sending anything and name those credentials. The one exception is `--base-url` on the command line, with credentials that are sent there. Other commands go to `https://bedrock-runtime.{region}.amazonaws.com`, which serves `ant messages create`; `--model` takes a Bedrock model ID there, such as `us.anthropic.claude-sonnet-5-5`. `--workspace-id` (`ANTHROPIC_WORKSPACE_ID`) is still sent as the `anthropic-workspace-id` header.
+The `beta:bedrock:*` commands go to `https://bedrock.{region}.amazonaws.com/anthropic`. They run only on Bedrock: when other credentials are in use, they stop before sending anything and name those credentials. The one exception is `--base-url` on the command line, with credentials that are sent there. Other commands go to `https://bedrock-runtime.{region}.amazonaws.com`, which serves `ant messages create`; `--model` takes a Bedrock model ID there, such as `us.anthropic.claude-sonnet-5-6`. `--workspace-id` (`ANTHROPIC_WORKSPACE_ID`) is still sent as the `anthropic-workspace-id` header.
 
 AWS credentials are sent only to Bedrock, so `--base-url` and `ANTHROPIC_BASE_URL` are not used. `ANTHROPIC_CUSTOM_HEADERS` is not applied either. To send requests to another URL, set `--bedrock-base-url` (`ANTHROPIC_BEDROCK_BASE_URL`). It replaces both URLs and is used exactly as given, so include the `/anthropic` path if the `beta:bedrock:*` commands need it there. `ant beta:worker` is not supported on Bedrock. To attach to a session there, run `ant beta:bedrock:sessions connect` in place of `ant beta:sessions connect`.
 

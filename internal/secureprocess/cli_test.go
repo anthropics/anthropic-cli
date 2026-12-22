@@ -68,9 +68,10 @@ func TestAnOpenerInARelativeEntryOfThePathIsNotUsed(t *testing.T) {
 }
 
 // pager runs the test program with this PAGER and little else, and gives what the two wrote.
-func pager(t *testing.T, setting, lines string) string {
+func pager(t *testing.T, setting, lines string, vars ...string) string {
 	cmd := exec.Command(self(t, "pager"), lines)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PAGER=" + setting, "VENDOR_KEY=key", "KEPT=yes"}
+	cmd.Env = append(cmd.Env, vars...)
 	wrote, _ := cmd.CombinedOutput()
 	return string(wrote)
 }
@@ -106,6 +107,14 @@ func TestThePagerStaysInOurGroupAndGetsTheVariablesOfTheCallAndThePromptForLess(
 	wrote := pager(t, dump, "0")
 
 	eq(t, wrote, `[][yes][-R -Psa label\: 100\%\?]`+"\nRESULT <nil>\n")
+}
+
+func TestLessShowsColorsAndKeepsTheOptionsOfTheUser(t *testing.T) {
+	dump := plant(t.TempDir()+"/dump", `echo "[$LESS][$MORE]"`)
+
+	wrote := pager(t, dump, "0", "LESS=-FX")
+
+	eq(t, wrote, "[-R -FX][]\nRESULT <nil>\n")
 }
 
 func TestWhenThePagerLeavesEarlyLittleWasWrittenForNothing(t *testing.T) {

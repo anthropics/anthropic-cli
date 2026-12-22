@@ -46,7 +46,7 @@ var betaOrganizationAnalyticsCostReportList = cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:      "ending-at",
-			Usage:     "End of range, exclusive. When omitted, defaults to the earlier of now and `starting_at` + 31 days. The range may span at most 31 days.",
+			Usage:     "End of range, exclusive. When omitted, defaults to the earlier of now and `starting_at` + 31 days. The range may span at most 31 days. A `starting_at` or `ending_at` in the last second of a minute, such as 23:59:59, counts as the start of the next minute.",
 			QueryPath: "ending_at",
 		},
 		&requestflag.Flag[[]string]{

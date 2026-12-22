@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -28,10 +29,9 @@ func StartPager(label string, env Env) (stdin *os.File, wait func() error, err e
 	if err != nil {
 		return nil, nil, err
 	}
-	if !slices.ContainsFunc(vars, func(entry string) bool { return strings.HasPrefix(entry, "LESS=") }) {
-		// -R: less shows colors and no other escape sequence. -Ps: the label is the prompt.
-		// Without the s, less takes a first letter s, m, M, h, w or = of the label for the kind of prompt.
-		vars = append(vars, "LESS=-R -Ps"+promptSpecial.ReplaceAllString(label, `\$0`))
+	vars = withLessOptions(vars, "LESS=", label)
+	if moreIsLess := runtime.GOOS == "darwin"; moreIsLess {
+		vars = withLessOptions(vars, "MORE=", label)
 	}
 	read, stdin, err := pagerPipe(program.name)
 	if err != nil {
@@ -49,6 +49,17 @@ func StartPager(label string, env Env) (stdin *os.File, wait func() error, err e
 		_, err := child.ending(program.name, "", map[int]string{0: ""})
 		return err
 	}, nil
+}
+
+// -R: less shows colors and no other escape sequence. -Ps: the label is the prompt.
+// Without the s, less takes a first letter s, m, M, h, w or = of the label for the kind of prompt.
+func withLessOptions(vars []string, prefix, label string) []string {
+	i := slices.IndexFunc(vars, func(entry string) bool { return strings.HasPrefix(entry, prefix) })
+	if i < 0 {
+		return append(vars, prefix+"-R -Ps"+promptSpecial.ReplaceAllString(label, `\$0`))
+	}
+	vars[i] = prefix + "-R " + vars[i][len(prefix):]
+	return vars
 }
 
 // InterruptSelf sends this process the signal of a Ctrl-C.
