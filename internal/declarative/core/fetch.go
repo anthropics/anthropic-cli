@@ -106,7 +106,11 @@ func (g *GitHubFetcher) repoEndpoint(ref githubRef, tail string) string {
 	return fmt.Sprintf("%s/repos/%s/%s/%s", g.apiRoot(), url.PathEscape(ref.Owner), url.PathEscape(ref.Repo), tail)
 }
 
-var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var (
+	fullSHA         = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	githubOwnerName = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,37}[A-Za-z0-9])?$`)
+	githubRepoName  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
+)
 
 type githubRef struct {
 	Owner string
@@ -133,6 +137,12 @@ func parseGitHubURL(rawURL string) (githubRef, error) {
 		return githubRef{}, fmt.Errorf("expected a URL like https://github.com/owner/repo/tree/<ref>/<path>")
 	}
 	ref := githubRef{Owner: parts[0], Repo: strings.TrimSuffix(parts[1], ".git")}
+	if !githubOwnerName.MatchString(ref.Owner) {
+		return githubRef{}, fmt.Errorf("invalid GitHub owner %q", ref.Owner)
+	}
+	if !githubRepoName.MatchString(ref.Repo) || ref.Repo == "." || ref.Repo == ".." {
+		return githubRef{}, fmt.Errorf("invalid GitHub repository %q", ref.Repo)
+	}
 	if len(parts) == 2 {
 		return ref, nil
 	}
@@ -283,8 +293,16 @@ func (g *GitHubFetcher) request(ctx context.Context, endpoint, accept string) (*
 	return resp, nil
 }
 
+func escapeRefPath(gitRef string) string {
+	parts := strings.Split(gitRef, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}
+
 func (g *GitHubFetcher) resolveCommit(ctx context.Context, ref githubRef, gitRef string) (string, error) {
-	resp, err := g.request(ctx, g.repoEndpoint(ref, "commits/"+gitRef), "application/vnd.github+json")
+	resp, err := g.request(ctx, g.repoEndpoint(ref, "commits/"+escapeRefPath(gitRef)), "application/vnd.github+json")
 	if err != nil {
 		return "", err
 	}
@@ -338,10 +356,44 @@ func (g *GitHubFetcher) downloadTarball(ctx context.Context, ref githubRef, sha 
 	return nil
 }
 
+// tarHeaderBytes is the size of a single 512-byte tar header block debited
+// from the decompressed byte budget for every entry read from an archive.
+const tarHeaderBytes = 512
+
 // tarGzFiles reads the regular files of a GitHub tarball, which wraps everything
 // in a single owner-repo-sha directory. It skips names that root does not take,
 // such as the "Icon\r" that macOS leaves in folders.
 func tarGzFiles(r io.Reader, root *securefs.Root) iter.Seq2[securefs.TreeEntry, error] {
+	return tarGzFilesWithLimits(r, root, maxArchiveEntries, maxArchiveBytes)
+}
+
+type budgetReader struct {
+	r     io.Reader
+	left  int64
+	limit int64
+}
+
+func (b *budgetReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if b.left <= 0 {
+		var one [1]byte
+		n, err := b.r.Read(one[:])
+		if n == 0 && err == io.EOF {
+			return 0, io.EOF
+		}
+		return 0, fmt.Errorf("archive exceeds the %d MiB limit", b.limit>>20)
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.r.Read(p)
+	b.left -= int64(n)
+	return n, err
+}
+
+func tarGzFilesWithLimits(r io.Reader, root *securefs.Root, maxEntries int, maxBytes int64) iter.Seq2[securefs.TreeEntry, error] {
 	return func(yield func(securefs.TreeEntry, error) bool) {
 		gz, err := gzip.NewReader(r)
 		if err != nil {
@@ -349,8 +401,11 @@ func tarGzFiles(r io.Reader, root *securefs.Root) iter.Seq2[securefs.TreeEntry, 
 			return
 		}
 		defer gz.Close()
-		tr := tar.NewReader(gz)
-		left := int64(maxArchiveBytes)
+		// Bound raw decompressed bytes read from gzip so extended headers (e.g.
+		// PAX/GNU long names) or trailing padding cannot expand unboundedly.
+		tr := tar.NewReader(&budgetReader{r: gz, left: maxBytes, limit: maxBytes})
+		left := maxBytes
+		entries := 0
 		for {
 			header, err := tr.Next()
 			if err == io.EOF {
@@ -360,12 +415,23 @@ func tarGzFiles(r io.Reader, root *securefs.Root) iter.Seq2[securefs.TreeEntry, 
 				yield(nil, err)
 				return
 			}
+			// Count every tar header against entry and decompressed-byte limits
+			// before skipping non-regular or invalid-path entries.
+			entries++
+			if entries > maxEntries {
+				yield(nil, fmt.Errorf("archive exceeds the %d entry limit", maxEntries))
+				return
+			}
+			entryBytes := int64(tarHeaderBytes)
+			if header.Size > 0 {
+				entryBytes += header.Size
+			}
+			if left -= entryBytes; left < 0 {
+				yield(nil, fmt.Errorf("archive exceeds the %d MiB limit", maxBytes>>20))
+				return
+			}
 			if header.Typeflag != tar.TypeReg {
 				continue
-			}
-			if left -= header.Size; left < 0 {
-				yield(nil, fmt.Errorf("archive exceeds the %d MiB limit", maxArchiveBytes>>20))
-				return
 			}
 			_, name, _ := strings.Cut(header.Name, "/")
 			if _, _, err := root.Stat(name); errors.Is(err, securefs.InvalidPath) {

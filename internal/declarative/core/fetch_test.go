@@ -62,6 +62,12 @@ func TestParseGitHubURL(t *testing.T) {
 			url:     "https://github.com/o/r/tree/main/../../../etc",
 			wantErr: `may not contain ".."`,
 		},
+		{url: "https://github.com/../r/tree/main", wantErr: "invalid GitHub owner"},
+		{url: "https://github.com/./r/tree/main", wantErr: "invalid GitHub owner"},
+		{url: "https://github.com/o/../tree/main", wantErr: "invalid GitHub repository"},
+		{url: "https://github.com/o/.", wantErr: "invalid GitHub repository"},
+		{url: "https://github.com/o/..git", wantErr: "invalid GitHub repository"},
+		{url: "https://github.com/o/.git", wantErr: "invalid GitHub repository"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.url, func(t *testing.T) {
@@ -210,6 +216,79 @@ func TestAFileThatIsNotUnpackedCountsTowardsTheLimit(t *testing.T) {
 	for _, err = range tarGzFiles(archive, securefs.RootAt(dir, securefs.OwnerOnly)) {
 	}
 	assert.ErrorContains(t, err, "64 MiB")
+}
+
+func TestSkippedTarHeadersCountAgainstEntryAndByteLimits(t *testing.T) {
+	dir, err := securefs.Trust(t.TempDir())
+	require.NoError(t, err)
+	root := securefs.RootAt(dir, securefs.OwnerOnly)
+
+	t.Run("non-regular entries hit entry cap", func(t *testing.T) {
+		headers := make([]*tar.Header, 11)
+		bodies := make([]string, 11)
+		for i := range headers {
+			headers[i] = &tar.Header{Name: "o-r-x/dir/", Typeflag: tar.TypeDir, Mode: 0o755}
+		}
+		archive := tarGz(t, headers, bodies)
+		var gotErr error
+		for _, err := range tarGzFilesWithLimits(archive, root, 10, maxArchiveBytes) {
+			if err != nil {
+				gotErr = err
+			}
+		}
+		require.ErrorContains(t, gotErr, "10 entry limit")
+	})
+
+	t.Run("invalid-path regular entries hit entry cap", func(t *testing.T) {
+		headers := make([]*tar.Header, 11)
+		bodies := make([]string, 11)
+		for i := range headers {
+			headers[i] = &tar.Header{Name: "o-r-x/Icon\r", Typeflag: tar.TypeReg, Mode: 0o644}
+		}
+		archive := tarGz(t, headers, bodies)
+		var gotErr error
+		for _, err := range tarGzFilesWithLimits(archive, root, 10, maxArchiveBytes) {
+			if err != nil {
+				gotErr = err
+			}
+		}
+		require.ErrorContains(t, gotErr, "10 entry limit")
+	})
+
+	t.Run("zero-byte symlink headers debit byte budget", func(t *testing.T) {
+		headers := make([]*tar.Header, 5)
+		bodies := make([]string, 5)
+		for i := range headers {
+			headers[i] = &tar.Header{Name: "o-r-x/link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd", Mode: 0o777}
+		}
+		archive := tarGz(t, headers, bodies)
+		var gotErr error
+		for _, err := range tarGzFilesWithLimits(archive, root, 100, 4*tarHeaderBytes) {
+			if err != nil {
+				gotErr = err
+			}
+		}
+		require.ErrorContains(t, gotErr, "MiB limit")
+	})
+}
+
+func TestResolveCommitEscapesGitRefSegments(t *testing.T) {
+	var gotRequestURI, gotRawQuery string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotRequestURI = r.RequestURI
+		gotRawQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`))
+	}))
+	defer server.Close()
+
+	g := &GitHubFetcher{HTTPClient: server.Client(), apiBase: server.URL}
+	ref, err := parseGitHubURL("https://github.com/o/r/tree/team/main%3Fper_page=1%23frag/skill")
+	require.NoError(t, err)
+	sha, err := g.resolveCommit(context.Background(), ref, "team/main?per_page=1#frag")
+	require.NoError(t, err)
+	assert.Equal(t, strings.Repeat("b", 40), sha)
+	assert.Empty(t, gotRawQuery, "escaped '?' in gitRef must not inject query parameters")
+	assert.Equal(t, "/repos/o/r/commits/team/main%3Fper_page=1%23frag", gotRequestURI)
 }
 
 // Two commits can share a 12-character prefix; each must get its own files.
