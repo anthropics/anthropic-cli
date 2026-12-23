@@ -108,11 +108,15 @@ func TestSessionState(t *testing.T) {
 		want   SessionState
 		errs   bool
 	}{
-		"running":    {200, `{"id":"session_1","type":"session","status":"running"}`, SessionAlive, false},
-		"terminated": {200, `{"id":"session_1","type":"session","status":"terminated"}`, SessionEnded, false},
-		"gone":       {404, `{"type":"error","error":{"type":"not_found_error","message":"Session not found: session_1"}}`, SessionGone, false},
-		"forbidden":  {403, `{"type":"error","error":{"type":"permission_error","message":"no"}}`, SessionAlive, true},
-		"outage":     {503, `{"type":"error","error":{"type":"api_error","message":"no"}}`, SessionAlive, true},
+		"running":                 {200, `{"id":"session_1","type":"session","status":"running"}`, SessionAlive, false},
+		"terminated":              {200, `{"id":"session_1","type":"session","status":"terminated"}`, SessionEnded, false},
+		"archived_at null":        {200, `{"id":"session_1","type":"session","status":"idle","archived_at":null}`, SessionAlive, false},
+		"archived idle":           {200, `{"id":"session_1","type":"session","status":"idle","archived_at":"2026-09-03T12:00:00Z"}`, SessionArchived, false},
+		"archived running":        {200, `{"id":"session_1","type":"session","status":"running","archived_at":"2026-09-03T12:00:00Z"}`, SessionArchived, false},
+		"archived and terminated": {200, `{"id":"session_1","type":"session","status":"terminated","archived_at":"2026-09-03T12:00:00Z"}`, SessionEnded, false},
+		"gone":                    {404, `{"type":"error","error":{"type":"not_found_error","message":"Session not found: session_1"}}`, SessionGone, false},
+		"forbidden":               {403, `{"type":"error","error":{"type":"permission_error","message":"no"}}`, SessionAlive, true},
+		"outage":                  {503, `{"type":"error","error":{"type":"api_error","message":"no"}}`, SessionAlive, true},
 	} {
 		api := newAPI(t, func(w http.ResponseWriter, r *http.Request) {
 			requireEnvKey(t, r)

@@ -68,6 +68,10 @@ spec:
             - name: CMA_DISPATCHER_RETENTION_DAYS
               value: {{ .Values.dispatcher.retentionDays | toString | quote }}
             {{- end }}
+            {{- if ne (toString .Values.dispatcher.neverHandedOffAfter) "0" }}
+            - name: CMA_DISPATCHER_NEVER_HANDED_OFF_AFTER
+              value: {{ .Values.dispatcher.neverHandedOffAfter | toString | quote }}
+            {{- end }}
             {{- if eq $platform.workspaceClaimOn "dispatcher" }}
             - name: CMA_DISPATCHER_WORKSPACE_CLAIM_SIZE
               value: {{ $workspace.size | quote }}

@@ -24,7 +24,10 @@ type SandboxClaim struct {
 	Name        string
 	SessionID   string
 	SandboxName string
-	LastActive  time.Time
+	// CreatedAt is when the handle was created: when the session first got
+	// its sandbox.
+	CreatedAt  time.Time
+	LastActive time.Time
 	// HandoffRestarts is the worker's restart count recorded at the last
 	// handoff; nil while no handoff has recorded one.
 	HandoffRestarts *int32

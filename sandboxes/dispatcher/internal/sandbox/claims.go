@@ -143,6 +143,7 @@ func claimFromObject(obj *unstructured.Unstructured) *SandboxClaim {
 		SessionID:   obj.GetLabels()[LabelSessionID],
 		SandboxName: sandboxName,
 	}
+	claim.CreatedAt = obj.GetCreationTimestamp().Time
 	claim.LastActive = annotatedTime(obj, AnnotationLastActive)
 	claim.HandoffRestarts = annotatedCount(obj, AnnotationHandoffRestarts)
 	claim.HandoffPodUID = types.UID(obj.GetAnnotations()[AnnotationHandoffPodUID])
@@ -158,6 +159,7 @@ func sandboxAsClaim(obj *unstructured.Unstructured) *SandboxClaim {
 		SessionID:   obj.GetLabels()[LabelSessionID],
 		SandboxName: obj.GetName(),
 	}
+	claim.CreatedAt = obj.GetCreationTimestamp().Time
 	claim.LastActive = annotatedTime(obj, AnnotationLastActive)
 	claim.HandoffRestarts = annotatedCount(obj, AnnotationHandoffRestarts)
 	claim.HandoffPodUID = types.UID(obj.GetAnnotations()[AnnotationHandoffPodUID])

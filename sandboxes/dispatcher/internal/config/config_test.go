@@ -45,6 +45,7 @@ func TestAFlagOverridesItsMalformedVariable(t *testing.T) {
 		{"SWEEP_INTERVAL", "-sweep-interval=1m"},
 		{"RETENTION_DAYS", "-retention-days=2"},
 		{"MAX_CONCURRENT_HANDOFFS", "-max-concurrent-handoffs=3"},
+		{"NEVER_HANDED_OFF_AFTER", "-never-handed-off-after=30m"},
 		{"SKIP_NETWORK_PROBE", "-skip-network-probe=true"},
 	} {
 		t.Run(tc.flag, func(t *testing.T) {
@@ -96,6 +97,42 @@ func TestEnvironmentDefaultsAndFlags(t *testing.T) {
 	}
 	if _, err := load(t, "-api-request-timeout", "0"); err == nil || !strings.Contains(err.Error(), "api-request-timeout") {
 		t.Errorf("err = %v, want a zero request timeout refused", err)
+	}
+}
+
+// -never-handed-off-after is off by default, and a value inside the queue's
+// reclaim window is refused: a work item still owed to the session may not
+// have been redelivered by then.
+func TestNeverHandedOffAfter(t *testing.T) {
+	cfg, err := load(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.NeverHandedOffAfter != 0 {
+		t.Errorf("NeverHandedOffAfter = %v, want 0 (off) by default", cfg.NeverHandedOffAfter)
+	}
+	t.Setenv("CMA_DISPATCHER_NEVER_HANDED_OFF_AFTER", "30m")
+	if cfg, err = load(t); err != nil || cfg.NeverHandedOffAfter != 30*time.Minute {
+		t.Errorf("NeverHandedOffAfter = %v, err = %v; want 30m from the variable", cfg.NeverHandedOffAfter, err)
+	}
+	for _, tc := range []struct {
+		args []string
+		ok   bool
+	}{
+		{[]string{"-never-handed-off-after", "0"}, true},
+		{[]string{"-never-handed-off-after", "4m"}, true},
+		{[]string{"-never-handed-off-after", "3m"}, false},
+		{[]string{"-never-handed-off-after", "-1m"}, false},
+		{[]string{"-handoff-wait", "20m", "-never-handed-off-after", "30m"}, false},
+		{[]string{"-handoff-wait", "15m", "-never-handed-off-after", "30m"}, true},
+	} {
+		_, err := load(t, tc.args...)
+		if (err == nil) != tc.ok {
+			t.Errorf("%v: err = %v, want ok %v", tc.args, err, tc.ok)
+		}
+		if err != nil && !strings.Contains(err.Error(), "never-handed-off-after") {
+			t.Errorf("%v: err = %v, want it to name -never-handed-off-after", tc.args, err)
+		}
 	}
 }
 

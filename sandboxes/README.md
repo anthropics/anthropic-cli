@@ -33,7 +33,10 @@ nonce. A NetworkPolicy selects whole pods, so a command the agent runs in the
 `worker` container can connect to the dispatcher's port, as the `fetch`
 container does. The dispatcher gives a work secret only to a request that
 carries the token or the nonce. When the worker exits, the dispatcher deletes
-the sandbox if the session is over and suspends it otherwise.
+the sandbox if the session is over and suspends it otherwise. A sandbox whose
+pod comes up after the queue stopped redelivering the session's work item, and
+so is never handed the session, can be suspended by the sweep after a wait you
+set (`dispatcher.neverHandedOffAfter`, off by default).
 
 The chart supports GKE, EKS and other clusters with gVisor
 ([Known gaps](kubernetes/README.md#known-gaps)).

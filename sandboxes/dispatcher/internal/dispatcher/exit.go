@@ -125,6 +125,8 @@ func (d *Dispatcher) deleteIfSessionOver(ctx context.Context, claim *sandbox.San
 		d.deleteClaim(ctx, claim, "session gone")
 	case cmaapi.SessionEnded:
 		d.deleteClaim(ctx, claim, "session terminated")
+	case cmaapi.SessionArchived:
+		d.deleteClaim(ctx, claim, "session archived")
 	default:
 		return false
 	}
