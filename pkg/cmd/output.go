@@ -18,15 +18,19 @@ func rendersToTerminal(w io.Writer) bool {
 	return isTerminal(w) || isTerminal(os.Stdout)
 }
 
+func transformedJSON(res gjson.Result, path string) gjson.Result {
+	if path != "" {
+		if transformed := res.Get(path); transformed.Exists() {
+			return transformed
+		}
+	}
+	return res
+}
+
 // displayedJSON returns the result to render: res after any transform, and with its keys and strings safe to print
 // unless the output is piped. It runs after the transform because a transform can decode a string into new JSON.
 func displayedJSON(res gjson.Result, opts ShowJSONOpts) gjson.Result {
-	if opts.Transform != "" {
-		transformed := res.Get(opts.Transform)
-		if transformed.Exists() {
-			res = transformed
-		}
-	}
+	res = transformedJSON(res, opts.Transform)
 	// Forced color says that piped output is headed for a display, such as `less -R`, and pretty is only for reading.
 	if rendersToTerminal(opts.Stdout) || opts.stdoutColors || strings.EqualFold(opts.Format, "pretty") {
 		return gjson.Parse(termsafe.JSON(res.Raw))
@@ -50,8 +54,9 @@ func requestedJSON(cmd *cli.Command, title string) (opts ShowJSONOpts, ok bool) 
 // safeIterator gives the explorer, which only runs on a terminal, items that are safe to print.
 type safeIterator[T any] struct {
 	jsonview.Iterator[T]
-	current safeItem
-	err     error
+	transform string
+	current   safeItem
+	err       error
 }
 
 func (it *safeIterator[T]) Next() bool {
@@ -59,6 +64,7 @@ func (it *safeIterator[T]) Next() bool {
 		return false
 	}
 	res, err := itemJSON(it.Iterator.Current())
+	res = transformedJSON(res, it.transform)
 	it.current, it.err = safeItem(termsafe.JSON(res.Raw)), err
 	return err == nil
 }

@@ -832,7 +832,7 @@ func ShowJSONIterator[T any](iter jsonview.Iterator[T], itemsToDisplay int64, op
 	if opts.Format == "explore" {
 		// The explorer waits for a screenful of items, so a stream opens it only on request.
 		if isTerminal(opts.Stdout) && (opts.ExplicitFormat || !opts.stream) {
-			return jsonview.ExploreJSONStream[safeItem](opts.Title, &safeIterator[T]{Iterator: iter})
+			return jsonview.ExploreJSONStream[safeItem](opts.Title, &safeIterator[T]{Iterator: iter, transform: opts.Transform})
 		}
 		if opts.ExplicitFormat {
 			fmt.Fprint(opts.Stderr, warningExploreNotSupported)
