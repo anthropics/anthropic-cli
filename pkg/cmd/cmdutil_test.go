@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -570,6 +571,41 @@ func setColorEnv(t *testing.T, env map[string]string) {
 	}
 	for name, value := range env {
 		t.Setenv(name, value)
+	}
+}
+
+func TestModelsListRawFormatIsCaseInsensitive(t *testing.T) {
+	clearCredentialEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+	const page = `{"data":[{"id":"first","type":"model"}],"last_id":"first","has_more":true}`
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if requests.Add(1) == 1 {
+			fmt.Fprint(w, page)
+		} else {
+			fmt.Fprint(w, `{"data":[],"has_more":false}`)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("ANTHROPIC_BASE_URL", server.URL)
+
+	i := slices.IndexFunc(Command.Flags, func(f cli.Flag) bool { return f.Names()[0] == "format" })
+	for _, format := range []string{"raw", "RAW", "Raw"} {
+		t.Run(format, func(t *testing.T) {
+			requests.Store(0)
+			flag := *Command.Flags[i].(*cli.StringFlag)
+			root := &cli.Command{
+				Flags:    []cli.Flag{&flag},
+				Commands: []*cli.Command{{Name: "list", Action: handleModelsList}},
+			}
+			out, err := captureStdout(t, func() error {
+				return root.Run(t.Context(), []string{"ant", "--format", format, "list"})
+			})
+			require.NoError(t, err)
+			assert.Equal(t, int32(1), requests.Load())
+			assert.JSONEq(t, page, out)
+		})
 	}
 }
 
