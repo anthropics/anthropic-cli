@@ -3,22 +3,23 @@ package cmd
 import (
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/mocktest"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
+	"github.com/anthropics/anthropic-cli/v2/internal/mocktest"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
 )
 
 func TestBetaOrganizationTelemetryDestinationsCreate(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "create",
-			"--endpoint-url", "x",
+			"--endpoint-url", "https://gateway.example.com",
 			"--workspaces", "{type: all}",
 			"--display-name", "display_name",
 			"--headers", "{foo: string}",
 			"--traces", "{content_mode: metadata_only, enabled: true, endpoint_url: endpoint_url, max_content_bytes: 0}",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 
@@ -29,9 +30,9 @@ func TestBetaOrganizationTelemetryDestinationsCreate(t *testing.T) {
 		// Alternative argument passing style using inner flags
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "create",
-			"--endpoint-url", "x",
+			"--endpoint-url", "https://gateway.example.com",
 			"--workspaces", "{type: all}",
 			"--display-name", "display_name",
 			"--headers", "{foo: string}",
@@ -39,14 +40,14 @@ func TestBetaOrganizationTelemetryDestinationsCreate(t *testing.T) {
 			"--traces.enabled=true",
 			"--traces.endpoint-url", "endpoint_url",
 			"--traces.max-content-bytes", "0",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 
 	t.Run("piping data", func(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
-			"endpoint_url: x\n" +
+			"endpoint_url: https://gateway.example.com\n" +
 			"workspaces:\n" +
 			"  type: all\n" +
 			"display_name: display_name\n" +
@@ -59,30 +60,32 @@ func TestBetaOrganizationTelemetryDestinationsCreate(t *testing.T) {
 			"  max_content_bytes: 0\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "create",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 }
 
 func TestBetaOrganizationTelemetryDestinationsRetrieve(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "retrieve",
 			"--destination-id", "destination_id",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 }
 
 func TestBetaOrganizationTelemetryDestinationsUpdate(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "update",
 			"--destination-id", "destination_id",
 			"--display-name", "display_name",
@@ -91,7 +94,7 @@ func TestBetaOrganizationTelemetryDestinationsUpdate(t *testing.T) {
 			"--state", "{type: enabled}",
 			"--traces", "{content_mode: metadata_only, enabled: true, endpoint_url: endpoint_url, max_content_bytes: 0}",
 			"--workspaces", "{type: all}",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 
@@ -102,7 +105,7 @@ func TestBetaOrganizationTelemetryDestinationsUpdate(t *testing.T) {
 		// Alternative argument passing style using inner flags
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "update",
 			"--destination-id", "destination_id",
 			"--display-name", "display_name",
@@ -114,7 +117,7 @@ func TestBetaOrganizationTelemetryDestinationsUpdate(t *testing.T) {
 			"--traces.endpoint-url", "endpoint_url",
 			"--traces.max-content-bytes", "0",
 			"--workspaces", "{type: all}",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 
@@ -136,49 +139,52 @@ func TestBetaOrganizationTelemetryDestinationsUpdate(t *testing.T) {
 			"  type: all\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "update",
 			"--destination-id", "destination_id",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 }
 
 func TestBetaOrganizationTelemetryDestinationsList(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "list",
 			"--max-items", "10",
 			"--limit", "0",
 			"--page", "page",
 			"--workspace-id", "string",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 }
 
 func TestBetaOrganizationTelemetryDestinationsDelete(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "delete",
 			"--destination-id", "destination_id",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 }
 
 func TestBetaOrganizationTelemetryDestinationsTest(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:telemetry-destinations", "test",
 			"--destination-id", "destination_id",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 }

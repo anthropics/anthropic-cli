@@ -3,8 +3,9 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 // federation holds the inputs for a JWT-bearer token exchange. The exchange
@@ -86,7 +87,7 @@ func (f federation) IdentityTokenFunc() (func(ctx context.Context) (string, erro
 	if f.AssertionFile != "" {
 		path := f.AssertionFile
 		return func(context.Context) (string, error) {
-			data, err := os.ReadFile(path)
+			data, err := readTrustedFile(path, securefs.ReadUncheckedFile)
 			if err != nil {
 				return "", fmt.Errorf("oauth: read identity token file %s: %w", path, err)
 			}

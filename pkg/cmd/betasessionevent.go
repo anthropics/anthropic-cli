@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -48,7 +48,7 @@ var betaSessionsEventsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "order",
-			Usage:     "Sort direction for results, ordered by the event's `processed_at`. Defaults to `asc` (chronological).",
+			Usage:     "Sort direction for results, ordered by the event's `processed_at`. Defaults to `asc` (chronological).\n\nAllowed values: \"asc\", \"desc\".",
 			QueryPath: "order",
 		},
 		&requestflag.Flag[string]{
@@ -122,7 +122,7 @@ var betaSessionsEventsSend = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "event.custom-tool-use-id",
-			Usage:      "The id of the `agent.custom_tool_use` event this result corresponds to. It is also listed in the last `session.status_idle` [event's](https://platform.claude.com/docs/en/api/beta/sessions/events/list#beta_managed_agents_session_requires_action.event_ids) `stop_reason.event_ids` field.",
+			Usage:      "The id of the `agent.custom_tool_use` event this result corresponds to. A `session.status_idle` [event's](https://platform.claude.com/docs/en/api/beta/sessions/events/list#beta_managed_agents_session_requires_action.event_ids) `stop_reason.event_ids` field can also list the id, but that event can come much later, or never.",
 			InnerField: "custom_tool_use_id",
 		},
 		&requestflag.InnerFlag[*string]{
@@ -147,7 +147,7 @@ var betaSessionsEventsSend = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "event.result",
-			Usage:      "The confirmation result: 'allow' or 'deny'.",
+			Usage:      "The confirmation result: 'allow' or 'deny'.\n\nAllowed values: \"allow\", \"deny\".",
 			InnerField: "result",
 		},
 		&requestflag.InnerFlag[map[string]any]{
@@ -162,7 +162,7 @@ var betaSessionsEventsSend = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "event.tool-use-id",
-			Usage:      "The id of the `agent.tool_use` or `agent.mcp_tool_use` event this result corresponds to, which can be found in the last `session.status_idle` [event's](https://platform.claude.com/docs/en/api/beta/sessions/events/list#beta_managed_agents_session_requires_action.event_ids) `stop_reason.event_ids` field.",
+			Usage:      "The id of the `agent.tool_use`, `agent.mcp_tool_use` or `agent.custom_tool_use` event this confirmation answers. That event has `evaluated_permission` `ask`. Answer as soon as it arrives. A `session.status_idle` [event's](https://platform.claude.com/docs/en/api/beta/sessions/events/list#beta_managed_agents_session_requires_action.event_ids) `stop_reason.event_ids` field can also list the id, but that event can come much later, or never.",
 			InnerField: "tool_use_id",
 		},
 	},
@@ -368,5 +368,6 @@ func handleBetaSessionsEventsStream(ctx context.Context, cmd *cli.Command) error
 		RawOutput:      cmd.Root().Bool("raw-output"),
 		Title:          "beta:sessions:events stream",
 		Transform:      transform,
+		stream:         true,
 	})
 }

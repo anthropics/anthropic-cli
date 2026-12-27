@@ -119,6 +119,14 @@ func (p *Plan) HasWork() bool {
 	return c+u+d > 0
 }
 
+// LacksStamps reports whether applying the plan would give an entry its first
+// Stamp.
+func (p *Plan) LacksStamps() bool {
+	return slices.ContainsFunc(p.Changes, func(c *Change) bool {
+		return c.Entry != nil && c.Entry.lockedStamp() == "" && c.spec.stamp(c.Remote) != ""
+	})
+}
+
 // Change returns the planned change for a resource key, or false when the
 // plan has none.
 func (p *Plan) Change(key string) (*Change, bool) {
@@ -374,29 +382,18 @@ func (p *Planner) planRecreate(change *Change, why string) *Change {
 	return change
 }
 
-// detectDrift compares the server's copy against what we recorded at the end of
-// the last apply. A versioned kind has a version to compare; for everything
-// else the recorded hash of the normalized object is the only signal available.
+// detectDrift reports a resource whose Stamp has moved since the last apply. An
+// entry written before Stamps were recorded has nothing to compare.
 func detectDrift(change *Change) {
-	entry, remote := change.Entry, change.Remote
-	if v := remoteVersion(change.spec, remote); v != "" && entry.Version != "" && v != entry.Version {
-		change.Drift = true
-		change.Reasons = append(change.Reasons,
-			fmt.Sprintf("server has version %s but the lockfile recorded %s", v, entry.Version))
+	current, locked := change.spec.stamp(change.Remote), change.Entry.lockedStamp()
+	if current == "" || locked == "" || current == locked {
 		return
 	}
-	if entry.RemoteHash == "" {
-		// Nothing to compare against — the last apply could not fingerprint
-		// this object. No signal is better than a false one.
-		return
-	}
-	current, err := hashBody(normalizeRemote(change.spec, remote))
-	if err != nil {
-		return
-	}
-	if current != entry.RemoteHash {
-		change.Drift = true
-		change.Reasons = append(change.Reasons, "the server's copy no longer matches what the last apply left behind")
+	change.Drift = true
+	change.Reasons = append(change.Reasons,
+		fmt.Sprintf("its %s moved from %s to %s since the last apply", change.spec.StampName, locked, current))
+	if hint := change.spec.StampHint; hint != "" {
+		change.Reasons = append(change.Reasons, hint)
 	}
 }
 

@@ -16,11 +16,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/anthropics/anthropic-cli/internal/apiform"
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/debugmiddleware"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiform"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/debugmiddleware"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/goccy/go-yaml"
 	"github.com/urfave/cli/v3"
 )
@@ -171,7 +172,7 @@ func embedFilesValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *onceStdi
 				}
 				return reflect.ValueOf(string(content)), nil
 			}
-			content, err := os.ReadFile(s)
+			content, err := readFile(s)
 			if err != nil {
 				return v, err
 			}
@@ -195,7 +196,7 @@ func embedFilesValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *onceStdi
 					}
 					return reflect.ValueOf(base64.StdEncoding.EncodeToString(content)), nil
 				}
-				content, err := os.ReadFile(filename)
+				content, err := readFile(filename)
 				if err != nil {
 					return v, err
 				}
@@ -211,7 +212,7 @@ func embedFilesValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *onceStdi
 					}
 					return reflect.ValueOf(string(content)), nil
 				}
-				content, err := os.ReadFile(filename)
+				content, err := readFile(filename)
 				if err != nil {
 					return v, err
 				}
@@ -227,7 +228,7 @@ func embedFilesValue(v reflect.Value, embedStyle FileEmbedStyle, stdin *onceStdi
 					}
 					return reflect.ValueOf(base64.StdEncoding.EncodeToString(content)), nil
 				}
-				content, err := os.ReadFile(filename)
+				content, err := readFile(filename)
 				if err != nil {
 					// If the string is "@username", it's probably supposed to be a
 					// string literal and not a file reference. However, if the
@@ -324,7 +325,7 @@ func flagOptions(
 	// "-". In this case, we won't attempt to read it as a JSON/YAML blob for options setting.
 	ignoreStdin bool,
 ) ([]option.RequestOption, error) {
-	var options []option.RequestOption
+	options := []option.RequestOption{option.WithMiddleware(rejectWebPage)}
 	if cmd.Bool("debug") {
 		options = append(options, option.WithMiddleware(debugmiddleware.NewRequestLogger().Middleware()))
 	}
@@ -336,6 +337,9 @@ func flagOptions(
 	if bodyMap, ok := requestContents.Body.(map[string]any); ok {
 		applyDataAliases(cmd, bodyMap)
 	}
+
+	stdinIsBody := ignoreStdin
+	ignoreStdin = ignoreStdin || anyFlagReadsStdin(cmd)
 
 	stdinConsumedByPipe := false
 	if bodyType != ApplicationOctetStream && !ignoreStdin && stdinConsumedByCredential == "" && isInputPiped() {
@@ -397,7 +401,7 @@ func flagOptions(
 
 	// Determine stdin availability for FileInput params that use "-".
 	var stdinReader onceStdinReader
-	if ignoreStdin {
+	if stdinIsBody {
 		stdinReader = onceStdinReader{failureReason: "stdin is already being used for the request body"}
 	} else if stdinConsumedByPipe {
 		stdinReader = onceStdinReader{failureReason: "stdin was already consumed by piped YAML/JSON input"}
@@ -554,7 +558,11 @@ func (f fileUpload) Close() error {
 // is the path's basename and whose content type is derived from the file
 // extension (falling back to application/octet-stream when unknown).
 func openFileUpload(path string) (fileUpload, error) {
-	file, err := os.Open(path)
+	trusted, err := securefs.Trust(path)
+	if err != nil {
+		return fileUpload{}, err
+	}
+	file, err := securefs.OpenUploadFile(trusted)
 	if err != nil {
 		return fileUpload{}, err
 	}
@@ -567,6 +575,15 @@ func openFileUpload(path string) (fileUpload, error) {
 		filename:    filepath.Base(path),
 		contentType: contentType,
 	}, nil
+}
+
+func readFile(path string) ([]byte, error) {
+	file, err := openFileUpload(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
 }
 
 // applyDataAliases rewrites keys in a body map based on flag `DataAliases` metadata. For top-level flags,
@@ -677,4 +694,42 @@ func wrapFileInputValue(value any) (any, bool) {
 	default:
 		return value, false
 	}
+}
+
+func anyFlagReadsStdin(cmd *cli.Command) bool {
+	contents := requestflag.ExtractRequestContents(cmd)
+	wrapFileInputValues(cmd, &contents)
+	return readsStdin(reflect.ValueOf([]any{contents.Body, contents.Headers, contents.Queries}))
+}
+
+// readsStdin returns true if embedFilesValue would read stdin for the value.
+func readsStdin(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Interface:
+		return readsStdin(v.Elem())
+
+	case reflect.Map:
+		for iter := v.MapRange(); iter.Next(); {
+			if readsStdin(iter.Value()) {
+				return true
+			}
+		}
+
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			if readsStdin(v.Index(i)) {
+				return true
+			}
+		}
+
+	case reflect.String:
+		path := v.String()
+		if v.Type() == reflect.TypeOf(FilePathValue("")) {
+			return isStdinPath(path)
+		}
+		path, isFile := strings.CutPrefix(path, "@")
+		path = strings.TrimPrefix(strings.TrimPrefix(path, "data://"), "file://")
+		return isFile && isStdinPath(path)
+	}
+	return false
 }

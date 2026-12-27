@@ -4,13 +4,55 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
+
+var organizationWorkspacesRateLimitsUpdate = requestflag.WithInnerFlags(cli.Command{
+	Name:    "update",
+	Usage:   "Set or clear rate-limit overrides for one rate-limit group in a workspace.",
+	Suggest: true,
+	Flags: []cli.Flag{
+		&requestflag.Flag[string]{
+			Name:      "workspace-id",
+			Usage:     "The ID of the workspace.",
+			Required:  true,
+			PathParam: "workspace_id",
+		},
+		&requestflag.Flag[string]{
+			Name:        "rate-limit-id",
+			Usage:       "The `id` of the organization's rate-limit entry to set overrides for.",
+			Required:    true,
+			PathParam:   "rate_limit_id",
+			DataAliases: []string{"id"},
+		},
+		&requestflag.Flag[[]map[string]any]{
+			Name:     "limit",
+			Usage:    "Limits to set or clear. Unspecified limit types are unchanged.",
+			Required: true,
+			BodyPath: "limits",
+		},
+	},
+	Action:          handleOrganizationWorkspacesRateLimitsUpdate,
+	HideHelpCommand: true,
+}, map[string][]requestflag.HasOuterFlag{
+	"limit": {
+		&requestflag.InnerFlag[string]{
+			Name:       "limit.type",
+			Usage:      "Rate limiter type. `input_tokens_per_minute` counts every input token, cache reads included. `input_tokens_per_minute_cache_aware` does not count cache reads, and on current models the organization's input-token limit usually has this type. A workspace limit of either type applies alongside the organization's limit, not in place of it. Because cache reads count toward an `input_tokens_per_minute` limit, it can reject requests that read mostly from the cache while the organization's limit still has room.\n\nAllowed values: \"fast_itpmca\", \"fast_otpm\", \"input_tokens_per_minute\", \"input_tokens_per_minute_cache_aware\", \"output_tokens_per_minute\", \"requests_per_minute\", \"tokens_per_day\", \"tokens_per_minute\", \"tool_uses_per_second\".",
+			InnerField: "type",
+		},
+		&requestflag.InnerFlag[*int64]{
+			Name:       "limit.value",
+			Usage:      "New limit value. Set to null to clear the workspace override and fall back to the organization limit.",
+			InnerField: "value",
+		},
+	},
+})
 
 var organizationWorkspacesRateLimitsList = cli.Command{
 	Name:    "list",
@@ -25,7 +67,7 @@ var organizationWorkspacesRateLimitsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "group-type",
-			Usage:     "Filter by group type.",
+			Usage:     "Filter by group type.\n\nAllowed values: \"batch\", \"files\", \"model_group\", \"skills\", \"token_count\", \"web_search\".",
 			QueryPath: "group_type",
 		},
 		&requestflag.Flag[bool]{
@@ -51,6 +93,57 @@ var organizationWorkspacesRateLimitsList = cli.Command{
 	},
 	Action:          handleOrganizationWorkspacesRateLimitsList,
 	HideHelpCommand: true,
+}
+
+func handleOrganizationWorkspacesRateLimitsUpdate(ctx context.Context, cmd *cli.Command) error {
+	client := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
+	unusedArgs := cmd.Args().Slice()
+	if !cmd.IsSet("rate-limit-id") && len(unusedArgs) > 0 {
+		cmd.Set("rate-limit-id", unusedArgs[0])
+		unusedArgs = unusedArgs[1:]
+	}
+	if len(unusedArgs) > 0 {
+		return fmt.Errorf("Unexpected extra arguments: %v", unusedArgs)
+	}
+
+	options, err := flagOptions(
+		cmd,
+		apiquery.NestedQueryFormatBrackets,
+		apiquery.ArrayQueryFormatBrackets,
+		ApplicationJSON,
+		false,
+	)
+	if err != nil {
+		return err
+	}
+
+	params := anthropic.OrganizationWorkspaceRateLimitUpdateParams{
+		WorkspaceID: cmd.Value("workspace-id").(string),
+	}
+
+	var res []byte
+	options = append(options, option.WithResponseBodyInto(&res))
+	_, err = client.Organization.Workspaces.RateLimits.Update(
+		ctx,
+		cmd.Value("rate-limit-id").(string),
+		params,
+		options...,
+	)
+	if err != nil {
+		return err
+	}
+
+	obj := gjson.ParseBytes(res)
+	format := cmd.Root().String("format")
+	explicitFormat := cmd.Root().IsSet("format")
+	transform := cmd.Root().String("transform")
+	return ShowJSON(obj, ShowJSONOpts{
+		ExplicitFormat: explicitFormat,
+		Format:         format,
+		RawOutput:      cmd.Root().Bool("raw-output"),
+		Title:          "organization:workspaces:rate-limits update",
+		Transform:      transform,
+	})
 }
 
 func handleOrganizationWorkspacesRateLimitsList(ctx context.Context, cmd *cli.Command) error {

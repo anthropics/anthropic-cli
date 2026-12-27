@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -25,7 +25,7 @@ var betaDreamsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:     "model",
-			Usage:    "The model that runs a dream, given as a model ID or as an object with `id` and `speed`.\n\nIn the object form, `speed` can only be `standard`.\n\nThe [limits table in the Dreams guide](https://platform.claude.com/docs/en/managed-agents/dreams#limits) lists the supported models.",
+			Usage:    "The model that runs a dream, given as a model ID or as an object with `id` and `speed`.\n\nIn the object form, `speed` can only be `standard`.\n\nThe [Availability section of the Dreams guide](https://platform.claude.com/docs/en/managed-agents/dreams#feature-availability) lists the supported models.",
 			Required: true,
 			BodyPath: "model",
 		},
@@ -66,19 +66,19 @@ var betaDreamsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[[]string]{
 			Name:       "input.session-ids",
-			Usage:      "The IDs of the sessions whose transcripts the dream reads (`sesn_...`).\n\nGive 1 to 100 IDs, with no duplicates. Each session must be in the same workspace as the dream. Responses list the IDs in sorted order.\n\nThe [limits table in the Dreams guide](https://platform.claude.com/docs/en/managed-agents/dreams#limits) lists all the limits on a dream.",
+			Usage:      "The IDs of the sessions whose transcripts the dream reads (`sesn_...`).\n\nGive 1 to 100 IDs, with no duplicates. Each session must be in the same workspace as the dream. Responses list the IDs in sorted order.",
 			InnerField: "session_ids",
 		},
 	},
 	"model": {
 		&requestflag.InnerFlag[string]{
 			Name:       "model.id",
-			Usage:      "The ID of the model to run the dream with.\n\nThe ID can be 1 to 256 characters long.\n\nThe [limits table in the Dreams guide](https://platform.claude.com/docs/en/managed-agents/dreams#limits) lists the supported models.",
+			Usage:      "The ID of the model to run the dream with.\n\nThe ID can be 1 to 256 characters long.\n\nThe [Availability section of the Dreams guide](https://platform.claude.com/docs/en/managed-agents/dreams#feature-availability) lists the supported models.",
 			InnerField: "id",
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "model.speed",
-			Usage:      "How fast the model generates output for the dream. Defaults to `standard`.\n\nDreams accept only `standard`.",
+			Usage:      "How fast the model generates output for the dream. Defaults to `standard`.\n\nDreams accept only `standard`.\n\nAllowed values: \"standard\", \"fast\".",
 			InnerField: "speed",
 		},
 	},
@@ -155,7 +155,7 @@ var betaDreamsList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:      "status",
-			Usage:     "Return only dreams that have one of these statuses.\n\nRepeat the parameter to give more than one status. Leave it out to return dreams of every status.",
+			Usage:     "Return only dreams that have one of these statuses.\n\nRepeat the parameter to give more than one status. Leave it out to return dreams of every status.\n\n- `pending` - The dream is waiting to start and hasn't read its inputs yet.\n\n  `outputs` is empty and every `usage` count is zero.\n- `running` - The dream is reading its inputs and writing its result.\n\n  `usage` updates while the dream has this status.\n- `completed` - The dream finished and its output memory store holds the complete result.\n- `failed` - The dream stopped with an error, which `error` describes.\n\n  If `outputs` references a memory store, that memory store keeps what the dream wrote before it stopped.\n- `canceled` - A cancel request stopped the dream before it reached `completed` or `failed`.\n\n  If `outputs` references a memory store, that memory store keeps what the dream wrote. `usage` can keep changing after the cancel.",
 			QueryPath: "statuses",
 		},
 		&requestflag.Flag[[]string]{

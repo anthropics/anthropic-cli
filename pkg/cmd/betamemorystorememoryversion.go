@@ -4,17 +4,17 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
 var betaMemoryStoresMemoryVersionsRetrieve = cli.Command{
 	Name:    "retrieve",
-	Usage:   "Retrieve a memory version",
+	Usage:   "Retrieve a Memory Version",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -31,7 +31,7 @@ var betaMemoryStoresMemoryVersionsRetrieve = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "view",
-			Usage:     "Selects which projection of a `memory` or `memory_version` the server returns. `basic` returns the object with `content` set to `null`; `full` populates `content`. When omitted, the default is endpoint-specific: retrieve operations default to `full`; list, create, and update operations default to `basic`. Listing with `view=full` caps `limit` at 20.",
+			Usage:     "Whether a `memory` or `memory_version` in the response includes its `content`. Defaults to `full` on retrieve operations and to `basic` on list, create, and update operations.\n\nWith `full`, list operations return at most 20 items per page.\n\n- `basic` - Return the object with `content` set to `null`. The `content_size_bytes` and `content_sha256` fields remain populated, so sync clients can diff without fetching content.\n- `full` - Return the object with `content` populated. On list endpoints, `view=full` caps `limit` at 20.",
 			QueryPath: "view",
 		},
 		&requestflag.Flag[[]string]{
@@ -51,7 +51,7 @@ var betaMemoryStoresMemoryVersionsRetrieve = cli.Command{
 
 var betaMemoryStoresMemoryVersionsList = cli.Command{
 	Name:    "list",
-	Usage:   "List memory versions",
+	Usage:   "List Memory Versions",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -77,17 +77,17 @@ var betaMemoryStoresMemoryVersionsList = cli.Command{
 		},
 		&requestflag.Flag[int64]{
 			Name:      "limit",
-			Usage:     "The maximum number of versions to return per page. Defaults to 20.",
+			Usage:     "The maximum number of versions to return per page, from 1 to 100. Defaults to 20.\n\nWith `view=full`, a page holds at most 20 versions.",
 			QueryPath: "limit",
 		},
 		&requestflag.Flag[string]{
 			Name:      "memory-id",
-			Usage:     "Return only versions of the memory with this ID (`mem_...`).\n\nThe filter still works after the memory is deleted. The results then include the version whose `operation` is `deleted`.",
+			Usage:     "Return only versions of the memory with this ID (`mem_...`).\n\nThe filter still works after the memory is deleted. While that memory's versions are retained, the results include the version whose `operation` is `deleted`.",
 			QueryPath: "memory_id",
 		},
 		&requestflag.Flag[string]{
 			Name:      "operation",
-			Usage:     "The kind of mutation a `memory_version` records. Every non-no-op mutation to a memory appends exactly one version row with one of these values.",
+			Usage:     "Return only versions that record this kind of change.\n\n- `created` - The memory was created. The first version in any memory's lineage.\n- `modified` - The memory's `content`, `path`, or both were changed via update. Writes the agent makes through the filesystem mount also appear as `modified`.\n- `deleted` - The memory was deleted. The `content`, `content_size_bytes`, and `content_sha256` fields are `null` on this version. The preceding version, while it is retained, records the deleted content's size and hash.",
 			QueryPath: "operation",
 		},
 		&requestflag.Flag[string]{
@@ -107,7 +107,7 @@ var betaMemoryStoresMemoryVersionsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "view",
-			Usage:     "Selects which projection of a `memory` or `memory_version` the server returns. `basic` returns the object with `content` set to `null`; `full` populates `content`. When omitted, the default is endpoint-specific: retrieve operations default to `full`; list, create, and update operations default to `basic`. Listing with `view=full` caps `limit` at 20.",
+			Usage:     "Whether a `memory` or `memory_version` in the response includes its `content`. Defaults to `full` on retrieve operations and to `basic` on list, create, and update operations.\n\nWith `full`, list operations return at most 20 items per page.\n\n- `basic` - Return the object with `content` set to `null`. The `content_size_bytes` and `content_sha256` fields remain populated, so sync clients can diff without fetching content.\n- `full` - Return the object with `content` populated. On list endpoints, `view=full` caps `limit` at 20.",
 			QueryPath: "view",
 		},
 		&requestflag.Flag[[]string]{
@@ -131,7 +131,7 @@ var betaMemoryStoresMemoryVersionsList = cli.Command{
 
 var betaMemoryStoresMemoryVersionsRedact = cli.Command{
 	Name:    "redact",
-	Usage:   "Redact a memory version",
+	Usage:   "Redact a Memory Version",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

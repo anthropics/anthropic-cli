@@ -321,8 +321,7 @@ func removedMetadataKeys(want, got map[string]any) []string {
 func (c *Change) checkImmutable() error {
 	var offenders []string
 	for _, path := range c.spec.immutable {
-		// A field the server does not report cannot be shown to have changed;
-		// that judgement is left to the API.
+		// A field the server does not report cannot be shown to have changed.
 		if _, known := getPath(c.Remote, path); known && c.Diff.touches(path) {
 			offenders = append(offenders, path)
 		}

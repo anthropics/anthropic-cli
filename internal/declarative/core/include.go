@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,19 +93,19 @@ func (l *Loader) includeFile(src *Source, path string) ([]any, error) {
 // written. Either way an empty result is for the caller to refuse.
 func matchInclude(pattern string) ([]string, error) {
 	if !isGlob(pattern) {
-		info, err := os.Stat(pattern)
+		dir, err := isDir(pattern)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		if info.IsDir() {
+		if dir {
 			return nil, fmt.Errorf("is a directory; name the files inside it, or use a glob")
 		}
 		return []string{pattern}, nil
 	}
-	candidates, err := filepath.Glob(pattern)
+	candidates, err := glob(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("bad pattern: %w", err)
 	}
@@ -115,7 +114,7 @@ func matchInclude(pattern string) ([]string, error) {
 		if !isDataFile(c) {
 			continue
 		}
-		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+		if dir, err := isDir(c); err == nil && !dir {
 			out = append(out, c)
 		}
 	}
@@ -135,12 +134,14 @@ func isDataFile(path string) bool {
 // readIncluded decodes one data file into the objects it contributes: a
 // document that is a single mapping contributes one, a sequence contributes
 // each of its elements, and every element must itself be a mapping because
-// that is what the list it lands in holds.
+// that is what the list it lands in holds. A single mapping is the top level
+// of its file, so it sheds its annotations as a resource file does; with no
+// keys left it contributes nothing, as an empty file does.
 func readIncluded(path string) ([]any, error) {
 	if !isDataFile(path) {
 		return nil, fmt.Errorf("unsupported extension (expected .yml, .yaml or .json)")
 	}
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -153,6 +154,12 @@ func readIncluded(path string) ([]any, error) {
 	}
 	items, ok := doc.([]any)
 	if !ok {
+		if fields, isMap := doc.(map[string]any); isMap {
+			dropAnnotations(fields)
+			if len(fields) == 0 {
+				return nil, nil
+			}
+		}
 		items = []any{doc}
 	}
 	for i, item := range items {

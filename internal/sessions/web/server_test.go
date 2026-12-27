@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/anthropics/anthropic-cli/internal/sessions/live"
-	"github.com/anthropics/anthropic-cli/internal/sessions/sessiontest"
+	"github.com/anthropics/anthropic-cli/v2/internal/sessions/live"
+	"github.com/anthropics/anthropic-cli/v2/internal/sessions/sessiontest"
 )
 
 // stubPage has the bundle's two markers and two nonce-bearing tags.
@@ -98,6 +98,7 @@ func TestIndexHandsOutTokenOnlyForUnspentBootCode(t *testing.T) {
 	assert.NotContains(t, body, configMarker)
 	assert.Contains(t, body, `id="session-viewer-config"`)
 	assert.Contains(t, body, `"token":"`+srv.token+`"`)
+	assert.Contains(t, body, `"consoleURL":"https://console/x"`)
 	assert.Contains(t, body, `sessionStorage.setItem("session-viewer-token"`, "token is parked per-origin and the URL scrubbed")
 	assert.Contains(t, body, `history.replaceState(null,"","/")`)
 	cspHeader := resp.Header.Get("Content-Security-Policy")
@@ -112,6 +113,15 @@ func TestIndexHandsOutTokenOnlyForUnspentBootCode(t *testing.T) {
 	resp, err = http.Get(ts.URL + "/?boot=" + bootCode)
 	require.NoError(t, err)
 	assert.NotContains(t, readBody(t, resp), srv.token, "a spent boot code must not yield the token again")
+}
+
+func TestIndexConfigLeavesOutAnEmptyConsoleURL(t *testing.T) {
+	srv, _, ts := newTestServer(t)
+	srv.consoleURL = ""
+
+	page := get(t, ts.URL+"/?boot="+srv.newBootCode())
+
+	assert.NotContains(t, page, "consoleURL")
 }
 
 func TestEventsStreamSnapshotThenLiveFrames(t *testing.T) {

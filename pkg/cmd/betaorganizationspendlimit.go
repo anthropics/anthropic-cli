@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -46,8 +46,13 @@ var betaOrganizationSpendLimitsList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:      "scope-type",
-			Usage:     "Return only limits with these scope types. Omit for all.",
+			Usage:     "Return only limits with these scope types. Omit for all. A scope type that doesn't apply to the organization gets a 400 error.",
 			QueryPath: "scope_type",
+		},
+		&requestflag.Flag[string]{
+			Name:      "workspace-id",
+			Usage:     "Return only the limits whose `scope.workspace_id` is this workspace (`wrkspc_...`). Claude Console organizations only; other organizations get a 400 error.",
+			QueryPath: "workspace_id",
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
@@ -113,7 +118,7 @@ var betaOrganizationSpendLimitsSet = requestflag.WithInnerFlags(cli.Command{
 	"scope": {
 		&requestflag.InnerFlag[string]{
 			Name:       "scope.type",
-			Usage:      "Scope type. Always `user` for this scope.",
+			Usage:      "Scope type. Always `user` for this scope.\n\nAllowed values: \"user\", \"organization\", \"workspace\".",
 			InnerField: "type",
 		},
 		&requestflag.InnerFlag[string]{

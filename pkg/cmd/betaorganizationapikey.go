@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -18,10 +18,11 @@ var betaOrganizationAPIKeysRetrieve = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "api-key-id",
-			Usage:     "ID of the API key.",
-			Required:  true,
-			PathParam: "api_key_id",
+			Name:        "api-key-id",
+			Usage:       "ID of the API key.",
+			Required:    true,
+			PathParam:   "api_key_id",
+			DataAliases: []string{"id"},
 		},
 	},
 	Action:          handleBetaOrganizationAPIKeysRetrieve,
@@ -34,10 +35,11 @@ var betaOrganizationAPIKeysUpdate = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "api-key-id",
-			Usage:     "ID of the API key.",
-			Required:  true,
-			PathParam: "api_key_id",
+			Name:        "api-key-id",
+			Usage:       "ID of the API key.",
+			Required:    true,
+			PathParam:   "api_key_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[*string]{
 			Name:     "name",
@@ -46,7 +48,7 @@ var betaOrganizationAPIKeysUpdate = cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "status",
-			Usage:    "Status of the API key.",
+			Usage:    "Status of the API key.\n\nAllowed values: \"active\", \"archived\", \"inactive\".",
 			BodyPath: "status",
 		},
 	},
@@ -74,15 +76,25 @@ var betaOrganizationAPIKeysList = cli.Command{
 			Usage:     "Filter by the ID of the User who created the object.",
 			QueryPath: "created_by_user_id",
 		},
+		&requestflag.Flag[[]string]{
+			Name:      "key-type",
+			Usage:     "Filter by type of API key. Admin API keys are listed only if you ask for them.",
+			QueryPath: "key_types",
+		},
 		&requestflag.Flag[int64]{
 			Name:      "limit",
 			Usage:     "Number of items to return per page.\n\nDefaults to `20`. Ranges from `1` to `1000`.",
 			Default:   20,
 			QueryPath: "limit",
 		},
+		&requestflag.Flag[[]string]{
+			Name:      "principal-id",
+			Usage:     "Filter by the ID of the user or service account that the API key acts as.\nAn empty value matches the API keys that act as neither.",
+			QueryPath: "principal_ids",
+		},
 		&requestflag.Flag[string]{
 			Name:      "status",
-			Usage:     "Filter by API key status.",
+			Usage:     "Filter by API key status.\n\nAllowed values: \"active\", \"archived\", \"expired\", \"inactive\".",
 			QueryPath: "status",
 		},
 		&requestflag.Flag[string]{

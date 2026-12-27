@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/declarative/core"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
 	"github.com/stretchr/testify/require"
 )
 
@@ -82,9 +82,10 @@ func planBody(t *testing.T, l *core.Loader, key string) (map[string]any, error) 
 	return nil, nil
 }
 
-// fakeClient is an in-memory stand-in for the API. It reproduces the two
-// behaviors the reconciler actually depends on: agents bump an integer version
-// on every update, and skills mint a new opaque version per upload.
+// fakeClient is an in-memory stand-in for the API. It reproduces the behaviors
+// the reconciler actually depends on: agents bump an integer version on every
+// update, skills mint a new opaque version per upload, and, once now is set, a
+// write stamps updated_at.
 type fakeClient struct {
 	objects map[string]map[string]any
 	seq     int
@@ -93,6 +94,8 @@ type fakeClient struct {
 	calls []string
 	// failOn makes the named operation ("create environment") return an error.
 	failOn string
+	// now, if set, is the updated_at a write leaves behind.
+	now string
 }
 
 func newFakeClient() *fakeClient {
@@ -145,6 +148,9 @@ func (f *fakeClient) Create(_ context.Context, kind core.Kind, req core.Request)
 	if spec, _ := Registry().Spec(kind); spec.VersionField == "version" {
 		obj["version"] = int64(1)
 	}
+	if f.now != "" {
+		obj["updated_at"] = f.now
+	}
 	f.objects[obj["id"].(string)] = obj
 	return deepCopyMap(obj), nil
 }
@@ -196,6 +202,9 @@ func (f *fakeClient) Update(_ context.Context, kind core.Kind, id string, req co
 		current, _ := obj["version"].(int64)
 		obj["version"] = current + 1
 	}
+	if f.now != "" {
+		obj["updated_at"] = f.now
+	}
 	return deepCopyMap(obj), nil
 }
 
@@ -209,36 +218,42 @@ func (f *fakeClient) Destroy(_ context.Context, kind core.Kind, id string) error
 
 // harness bundles everything a plan-and-apply round needs.
 type harness struct {
-	t      *testing.T
-	root   string
-	client *fakeClient
-	lock   *core.Lockfile
+	t        *testing.T
+	registry *core.Registry
+	root     string
+	client   *fakeClient
+	lock     *core.Lockfile
 }
 
 func newHarness(t *testing.T, files map[string]string) *harness {
 	t.Helper()
+	return newHarnessOn(t, Registry(), files)
+}
+
+func newHarnessOn(t *testing.T, registry *core.Registry, files map[string]string) *harness {
+	t.Helper()
 	root := writeTree(t, files)
-	lock, err := core.LoadLockfile(Registry(), filepath.Join(root, Registry().LockfileName()))
+	lock, err := core.LoadLockfile(registry, filepath.Join(root, registry.LockfileName()))
 	require.NoError(t, err)
-	return &harness{t: t, root: root, client: newFakeClient(), lock: lock}
+	return &harness{t: t, registry: registry, root: root, client: newFakeClient(), lock: lock}
 }
 
 // reloadLock re-reads state from disk, proving the lockfile actually
 // round-trips rather than only living in memory.
 func (h *harness) reloadLock() {
 	h.t.Helper()
-	lock, err := core.LoadLockfile(Registry(), h.lock.Path)
+	lock, err := core.LoadLockfile(h.registry, h.lock.Path)
 	require.NoError(h.t, err)
 	h.lock = lock
 }
 
 func (h *harness) plan(opts ...func(*core.Planner)) *core.Plan {
 	h.t.Helper()
-	loader := core.NewLoader(Registry(), h.root, nil)
+	loader := core.NewLoader(h.registry, h.root, nil)
 	require.NoError(h.t, loader.Add(context.Background(), []string{h.root}))
 	require.NoError(h.t, loader.AddKeys(context.Background(), h.lock.Keys()))
 
-	planner := &core.Planner{Registry: Registry(), Client: h.client, Lock: h.lock}
+	planner := &core.Planner{Registry: h.registry, Client: h.client, Lock: h.lock}
 	for _, opt := range opts {
 		opt(planner)
 	}

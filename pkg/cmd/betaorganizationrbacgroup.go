@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -34,10 +34,11 @@ var betaOrganizationRBACGroupsRetrieve = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "rbac-group-id",
-			Usage:     "ID of the RBAC Group.",
-			Required:  true,
-			PathParam: "rbac_group_id",
+			Name:        "rbac-group-id",
+			Usage:       "ID of the RBAC Group.",
+			Required:    true,
+			PathParam:   "rbac_group_id",
+			DataAliases: []string{"id"},
 		},
 	},
 	Action:          handleBetaOrganizationRBACGroupsRetrieve,
@@ -46,14 +47,15 @@ var betaOrganizationRBACGroupsRetrieve = cli.Command{
 
 var betaOrganizationRBACGroupsUpdate = cli.Command{
 	Name:    "update",
-	Usage:   "Update an RBAC Group's name. Groups provisioned by an identity provider (source\ntype `\"scim\"`) cannot be modified via the API while an organization in the\ntenant uses SCIM provisioning.",
+	Usage:   "Update an RBAC Group's name. Groups provisioned by an identity provider (source\ntype `\"scim\"`) cannot be modified via the API.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "rbac-group-id",
-			Usage:     "ID of the RBAC Group.",
-			Required:  true,
-			PathParam: "rbac_group_id",
+			Name:        "rbac-group-id",
+			Usage:       "ID of the RBAC Group.",
+			Required:    true,
+			PathParam:   "rbac_group_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[*string]{
 			Name:     "name",
@@ -92,14 +94,15 @@ var betaOrganizationRBACGroupsList = cli.Command{
 
 var betaOrganizationRBACGroupsDelete = cli.Command{
 	Name:    "delete",
-	Usage:   "Delete an RBAC Group. Groups provisioned by an identity provider (source type\n`\"scim\"`) cannot be deleted via the API while an organization in the tenant uses\nSCIM provisioning.",
+	Usage:   "Delete an RBAC Group. Groups provisioned by an identity provider (source type\n`\"scim\"`) cannot be deleted via the API while a directory is connected.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "rbac-group-id",
-			Usage:     "ID of the RBAC Group.",
-			Required:  true,
-			PathParam: "rbac_group_id",
+			Name:        "rbac-group-id",
+			Usage:       "ID of the RBAC Group.",
+			Required:    true,
+			PathParam:   "rbac_group_id",
+			DataAliases: []string{"id"},
 		},
 	},
 	Action:          handleBetaOrganizationRBACGroupsDelete,

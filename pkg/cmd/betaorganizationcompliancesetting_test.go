@@ -3,26 +3,30 @@ package cmd
 import (
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/mocktest"
+	"github.com/anthropics/anthropic-cli/v2/internal/mocktest"
 )
 
 func TestBetaOrganizationComplianceSettingsRetrieve(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:compliance-settings", "retrieve",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 }
 
 func TestBetaOrganizationComplianceSettingsUpdate(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:compliance-settings", "update",
 			"--state", "{type: enabled}",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 
@@ -33,8 +37,9 @@ func TestBetaOrganizationComplianceSettingsUpdate(t *testing.T) {
 			"  type: enabled\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:compliance-settings", "update",
+			"--beta", "computer-use-2024-10-22",
 		)
 	})
 }

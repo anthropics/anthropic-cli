@@ -3,21 +3,22 @@ package cmd
 import (
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/mocktest"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
+	"github.com/anthropics/anthropic-cli/v2/internal/mocktest"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
 )
 
 func TestOrganizationWorkspacesCreate(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"organization:workspaces", "create",
-			"--name", "x",
+			"--name", "Workspace Name",
 			"--data-residency", "{allowed_inference_geos: unrestricted, default_inference_geo: global, workspace_geo: us}",
 			"--display-color", "#6C5BB9",
 			"--external-key-id", "ekey_01SDCCSbTxrXDpWc1phhtcfK",
 			"--tags", "{env: prod, team: platform}",
+			"--user-profile-id", "uprof_01SDCCSbTxrXDpWc1phhtcfK",
 		)
 	})
 
@@ -28,22 +29,22 @@ func TestOrganizationWorkspacesCreate(t *testing.T) {
 		// Alternative argument passing style using inner flags
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"organization:workspaces", "create",
-			"--name", "x",
+			"--name", "Workspace Name",
 			"--data-residency.allowed-inference-geos", "unrestricted",
 			"--data-residency.default-inference-geo", "global",
 			"--data-residency.workspace-geo", "us",
 			"--display-color", "#6C5BB9",
 			"--external-key-id", "ekey_01SDCCSbTxrXDpWc1phhtcfK",
 			"--tags", "{env: prod, team: platform}",
+			"--user-profile-id", "uprof_01SDCCSbTxrXDpWc1phhtcfK",
 		)
 	})
 
 	t.Run("piping data", func(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
-			"name: x\n" +
+			"name: Workspace Name\n" +
 			"data_residency:\n" +
 			"  allowed_inference_geos: unrestricted\n" +
 			"  default_inference_geo: global\n" +
@@ -52,20 +53,20 @@ func TestOrganizationWorkspacesCreate(t *testing.T) {
 			"external_key_id: ekey_01SDCCSbTxrXDpWc1phhtcfK\n" +
 			"tags:\n" +
 			"  env: prod\n" +
-			"  team: platform\n")
+			"  team: platform\n" +
+			"user_profile_id: uprof_01SDCCSbTxrXDpWc1phhtcfK\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
 			"organization:workspaces", "create",
 		)
 	})
 }
 
 func TestOrganizationWorkspacesRetrieve(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"organization:workspaces", "retrieve",
 			"--workspace-id", "workspace_id",
 		)
@@ -73,17 +74,18 @@ func TestOrganizationWorkspacesRetrieve(t *testing.T) {
 }
 
 func TestOrganizationWorkspacesUpdate(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"organization:workspaces", "update",
 			"--workspace-id", "workspace_id",
 			"--data-residency", "{allowed_inference_geos: unrestricted, default_inference_geo: global}",
 			"--display-color", "#6C5BB9",
 			"--external-key-id", "ekey_01SDCCSbTxrXDpWc1phhtcfK",
-			"--name", "x",
+			"--name", "Workspace Name",
 			"--tags", "{env: prod, team: platform}",
+			"--user-profile-id", "uprof_01SDCCSbTxrXDpWc1phhtcfK",
 		)
 	})
 
@@ -94,15 +96,15 @@ func TestOrganizationWorkspacesUpdate(t *testing.T) {
 		// Alternative argument passing style using inner flags
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"organization:workspaces", "update",
 			"--workspace-id", "workspace_id",
 			"--data-residency.allowed-inference-geos", "unrestricted",
 			"--data-residency.default-inference-geo", "global",
 			"--display-color", "#6C5BB9",
 			"--external-key-id", "ekey_01SDCCSbTxrXDpWc1phhtcfK",
-			"--name", "x",
+			"--name", "Workspace Name",
 			"--tags", "{env: prod, team: platform}",
+			"--user-profile-id", "uprof_01SDCCSbTxrXDpWc1phhtcfK",
 		)
 	})
 
@@ -114,13 +116,13 @@ func TestOrganizationWorkspacesUpdate(t *testing.T) {
 			"  default_inference_geo: global\n" +
 			"display_color: '#6C5BB9'\n" +
 			"external_key_id: ekey_01SDCCSbTxrXDpWc1phhtcfK\n" +
-			"name: x\n" +
+			"name: Workspace Name\n" +
 			"tags:\n" +
 			"  env: prod\n" +
-			"  team: platform\n")
+			"  team: platform\n" +
+			"user_profile_id: uprof_01SDCCSbTxrXDpWc1phhtcfK\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
 			"organization:workspaces", "update",
 			"--workspace-id", "workspace_id",
 		)
@@ -128,26 +130,28 @@ func TestOrganizationWorkspacesUpdate(t *testing.T) {
 }
 
 func TestOrganizationWorkspacesList(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"organization:workspaces", "list",
 			"--max-items", "10",
 			"--after-id", "after_id",
 			"--before-id", "before_id",
+			"--id", "string",
 			"--include-archived=true",
 			"--include-default=true",
 			"--limit", "1",
+			"--user-profile-id", "string",
 		)
 	})
 }
 
 func TestOrganizationWorkspacesArchive(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"organization:workspaces", "archive",
 			"--workspace-id", "workspace_id",
 		)

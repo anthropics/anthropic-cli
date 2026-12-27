@@ -22,16 +22,11 @@ type InnerFlag[
 	Usage       string        // usage string for help output
 	Aliases     []string      // aliases that are allowed for this flag
 	Validator   func(T) error // custom function to validate this flag value
+	hasBeenSet  bool          // whether the flag has been set
 
 	OuterFlag   cli.Flag // The flag on which this inner flag will set values
 	InnerField  string   // The inner field which this flag will set
 	DataAliases []string // alternate names recognized in YAML values passed as the outer flag
-
-	// OuterIsArrayOfObjects tells an untyped outer flag (Flag[any], used for nullable
-	// complex schemas) to seed its underlying value as []map[string]any rather than
-	// map[string]any before SetInnerField runs. The hint is ignored for typed outer
-	// flags whose zero value already carries a dispatchable reflect.Kind.
-	OuterIsArrayOfObjects bool
 }
 
 // GetDataAliases returns the aliases recognized when parsing inner field keys from piped or flag YAML.
@@ -84,7 +79,7 @@ func (f *InnerFlag[T]) Set(name string, rawVal string) error {
 		}
 
 		if seeder, ok := f.OuterFlag.(InnerFieldSeeder); ok {
-			seeder.SeedInnerCollection(f.OuterIsArrayOfObjects)
+			seeder.SeedInnerCollection()
 		}
 
 		if settableInnerField, ok := f.OuterFlag.(SettableInnerField); ok {
@@ -92,6 +87,7 @@ func (f *InnerFlag[T]) Set(name string, rawVal string) error {
 		} else {
 			return fmt.Errorf("Cannot set inner field on %v", f.OuterFlag)
 		}
+		f.hasBeenSet = true
 		return nil
 	}
 }
@@ -106,11 +102,11 @@ func (f *InnerFlag[T]) String() string {
 }
 
 func (f *InnerFlag[T]) IsSet() bool {
-	return false
+	return f.hasBeenSet
 }
 
 func (f *InnerFlag[T]) Names() []string {
-	return cli.FlagNames(f.Name, f.Aliases)
+	return append([]string{f.Name}, f.Aliases...)
 }
 
 // Implementation for the cli.VisibleFlag interface

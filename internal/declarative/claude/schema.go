@@ -1,13 +1,13 @@
 package claude
 
 import (
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
-	"github.com/anthropics/anthropic-cli/internal/declarative/core"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 // schema is the file layout `ant apply` expects: a resource as a YAML file, or
@@ -102,7 +102,7 @@ func (schema) Classify(c *core.Candidate, walked bool) (core.Kind, error) {
 	// a walk takes a file there for a vault only when it is shaped like one, and
 	// passes over one that is not. Named outright, such a file is told what is
 	// wrong in keys and never values, here and in buildVault.
-	if walked && fromDir && dirKind == KindVault && !shapedLikeVault(c.Fields) {
+	if walked && fromDir && dirKind == KindVault && !shapedLikeVault(c) {
 		return "", nil
 	}
 	if declared {
@@ -135,18 +135,11 @@ func (schema) Classify(c *core.Candidate, walked bool) (core.Kind, error) {
 		c.Path, kindNames(), filepath.Base(c.Path))
 }
 
-// shapedLikeVault reports whether a file's fields are what a vault declares and
+// shapedLikeVault reports whether a file holds what a vault declares and
 // nothing else: a written `display_name`, and at most `metadata` beside it.
-func shapedLikeVault(fields map[string]any) bool {
-	if _, ok := fields["display_name"]; !ok {
-		return false
-	}
-	for key := range fields {
-		if !slices.Contains(vaultFields, key) {
-			return false
-		}
-	}
-	return true
+func shapedLikeVault(c *core.Candidate) bool {
+	_, named := c.Fields["display_name"]
+	return named && len(unknownVaultKeys(c)) == 0
 }
 
 // inVaultsDir reports whether a file sits in a directory named for vaults,
@@ -198,8 +191,13 @@ func kindNames() string {
 // Skills are the only kind declared that way: their content is a folder of
 // files, marked by a SKILL.md at its root.
 func (schema) IsResourceDir(dir string) (core.Kind, bool) {
-	st, err := os.Stat(filepath.Join(dir, skillFileName))
-	return KindSkill, err == nil && !st.IsDir()
+	trusted, err := securefs.Trust(dir)
+	if err != nil {
+		return KindSkill, false
+	}
+	st, found, err := securefs.RootAt(trusted, securefs.OwnerOnly).Stat(skillFileName)
+	// A SKILL.md that links elsewhere still marks a skill, for LoadDir to refuse.
+	return KindSkill, found && st.Kind != securefs.KindDir || errors.Is(err, securefs.EscapesRoot)
 }
 
 // LoadDir reads a skill directory.

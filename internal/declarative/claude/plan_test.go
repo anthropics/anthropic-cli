@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/declarative/core"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,7 +28,6 @@ func TestFirstApplyCreatesEverythingInDependencyOrder(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "1", reviewer.Version)
 	assert.NotEmpty(t, reviewer.Hash)
-	assert.NotEmpty(t, reviewer.RemoteHash)
 }
 
 func TestSecondApplyIsANoop(t *testing.T) {
@@ -180,6 +179,87 @@ func TestOutOfBandChangeBlocksTheApply(t *testing.T) {
 	assert.NotEqual(t, "edited elsewhere", h.client.objects[verifierID]["description"])
 }
 
+func TestAFieldTheAPIStartsToReturnOnAnAgentIsNotDrift(t *testing.T) {
+	h := newHarness(t, map[string]string{"agents/a.md": "---\nmodel: m\n---\na\n"})
+	h.client.now = "2026-01-01T00:00:00Z"
+	h.apply()
+	id := h.lock.Resources["./agents/a.md"].ID
+	h.client.objects[id]["execution_identity"] = map[string]any{"type": "service_account"}
+
+	assert.False(t, h.plan().HasWork())
+
+	require.NoError(t, os.WriteFile(filepath.Join(h.root, "agents/a.md"), []byte("---\nmodel: m\n---\nb\n"), 0o644))
+	plan := h.plan()
+	assert.Equal(t, core.ActionUpdate, actionFor(plan, "./agents/a.md"))
+	assert.Empty(t, plan.Blocked())
+}
+
+func TestAnUpdateRecordsTheUpdatedAtItAnswersWith(t *testing.T) {
+	h := newHarness(t, map[string]string{"environments/e.yml": "name: e\n"})
+	h.client.now = "2026-01-01T00:00:00Z"
+	h.apply()
+	require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/e.yml"), []byte("name: e\ndescription: d\n"), 0o644))
+	h.client.now = "2026-01-02T00:00:00Z"
+	h.apply()
+
+	assert.Equal(t, "2026-01-02T00:00:00Z", h.lock.Resources["./environments/e.yml"].Stamp)
+}
+
+func TestAnEntryWithNoStampIsCheckedOnceAnApplyHasGivenItOne(t *testing.T) {
+	h := newHarness(t, basicTree())
+	h.client.now = "2026-01-01T00:00:00Z"
+	h.apply()
+	require.False(t, h.plan().LacksStamps())
+	entry := h.lock.Resources["./environments/cloud.yml"]
+	entry.Stamp = ""
+	environment := h.client.objects[entry.ID]
+	environment["updated_at"] = "2026-01-02T00:00:00Z"
+
+	plan := h.plan()
+	assert.False(t, plan.HasWork())
+	assert.True(t, plan.LacksStamps())
+
+	h.apply()
+	environment["updated_at"] = "2026-01-03T00:00:00Z"
+	assert.Len(t, h.plan().Blocked(), 1)
+}
+
+func TestASkillVersionPublishedElsewhereIsDrift(t *testing.T) {
+	h := newHarness(t, map[string]string{"skills/s/SKILL.md": "---\nname: s\ndescription: d\n---\nbody\n"})
+	h.apply()
+	h.client.objects[h.lock.Resources["./skills/s"].ID]["latest_version_id"] = "published_elsewhere"
+
+	blocked := h.plan().Blocked()
+
+	require.Len(t, blocked, 1)
+	assert.Regexp(t, "its latest_version_id moved from .+ to published_elsewhere since the last apply", blocked[0].Reasons)
+}
+
+func TestAnAgentVersionMintedElsewhereIsDriftThoughTheBodyIsUnchanged(t *testing.T) {
+	h := newHarness(t, map[string]string{"agents/a.md": "---\nmodel: m\n---\na\n"})
+	h.apply()
+	h.client.objects[h.lock.Resources["./agents/a.md"].ID]["version"] = int64(2)
+
+	blocked := h.plan().Blocked()
+
+	require.Len(t, blocked, 1)
+	assert.ErrorContains(t, blocked[0].Blocked, "--force")
+	assert.Contains(t, blocked[0].Reasons, "its version moved from 1 to 2 since the last apply")
+	h.apply(withForce)
+	assert.False(t, h.plan().HasWork())
+}
+
+func TestAnAgentEntryFromBeforeStampsGoesByItsVersion(t *testing.T) {
+	h := newHarness(t, map[string]string{"agents/a.md": "---\nmodel: m\n---\na\n"})
+	h.apply()
+	entry := h.lock.Resources["./agents/a.md"]
+	entry.Stamp = ""
+	assert.False(t, h.plan().HasWork())
+
+	h.client.objects[entry.ID]["version"] = int64(2)
+	assert.Len(t, h.plan().Blocked(), 1)
+}
+
 // A vanished resource can only be replaced, and replacing it mints a new ID
 // that breaks anything referencing the old one from outside this config. That
 // is at least as consequential as overwriting fields, so it is gated by the
@@ -214,8 +294,6 @@ func TestRespellingAFileIntoWhatTheServerHasIsNotAChange(t *testing.T) {
 	// (as allowed_hosts are lower-cased): the remote reads "SANDBOX" and
 	// always did, so there is no drift to speak of.
 	h.client.objects[entry.ID]["description"] = "SANDBOX"
-	entry.RemoteHash = ""
-	require.NoError(t, h.lock.Save())
 
 	require.NoError(t, os.WriteFile(filepath.Join(h.root, "environments/cloud.yml"),
 		[]byte("description: SANDBOX\n"), 0o644))
@@ -283,6 +361,19 @@ func TestArchivedRemoteResourceNeedsForceToBeRecreated(t *testing.T) {
 
 	h.apply(withForce)
 	assert.NotEqual(t, id, h.lock.Resources["./environments/cloud.yml"].ID)
+}
+
+func TestAnArchivedAgentNeedsForceThoughItsVersionIsUnchanged(t *testing.T) {
+	h := newHarness(t, map[string]string{"agents/a.md": "---\nmodel: m\n---\na\n"})
+	h.apply()
+	id := h.lock.Resources["./agents/a.md"].ID
+	h.client.objects[id]["archived_at"] = "2026-01-01T00:00:00Z"
+
+	blocked := h.plan().Blocked()
+
+	require.Len(t, blocked, 1)
+	assert.ErrorContains(t, blocked[0].Blocked, "archived")
+	assert.ErrorContains(t, blocked[0].Blocked, "--force")
 }
 
 func TestRemovedFilesAreOnlyDestroyedWithPrune(t *testing.T) {
@@ -357,6 +448,37 @@ func TestPartialFailureStillRecordsWhatSucceeded(t *testing.T) {
 	h.apply()
 	assert.Equal(t, []string{"create agent", "create agent"}, h.client.calls,
 		"the retry must only create what is missing")
+}
+
+// interruptedClient cancels the run while its first create is in flight, and
+// fails that create if the cancellation reaches it.
+type interruptedClient struct {
+	*fakeClient
+	interrupt context.CancelFunc
+}
+
+func (c *interruptedClient) Create(ctx context.Context, kind core.Kind, req core.Request) (map[string]any, error) {
+	obj, err := c.fakeClient.Create(ctx, kind, req)
+	c.interrupt()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return obj, err
+}
+
+func TestAnInterruptedCreateIsRecordedAndNotSentAgain(t *testing.T) {
+	h := newHarness(t, map[string]string{
+		"environments/a.yml": "name: a\n",
+		"environments/b.yml": "name: b\n",
+	})
+	ctx, interrupt := context.WithCancel(context.Background())
+	applier := &core.Applier{Client: &interruptedClient{h.client, interrupt}, Lock: h.lock}
+	_, err := applier.Apply(ctx, h.plan())
+	require.Error(t, err)
+	h.reloadLock()
+
+	h.apply()
+	assert.Equal(t, []string{"create environment", "create environment"}, h.client.calls)
 }
 
 func TestClearedFieldIsExplicitlyNulled(t *testing.T) {

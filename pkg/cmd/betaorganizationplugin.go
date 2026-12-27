@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -36,7 +36,7 @@ var betaOrganizationPluginsCreate = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -50,19 +50,20 @@ var betaOrganizationPluginsRetrieve = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "plugin-id",
-			Usage:     "ID of the Plugin (prefixed `plugin_`).",
-			Required:  true,
-			PathParam: "plugin_id",
+			Name:        "plugin-id",
+			Usage:       "ID of the Plugin (prefixed `plugin_`).",
+			Required:    true,
+			PathParam:   "plugin_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:      "organization-id",
-			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404.",
+			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404. A key with no organization of its own must always pass `organization_id`.",
 			QueryPath: "organization_id",
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -72,14 +73,15 @@ var betaOrganizationPluginsRetrieve = cli.Command{
 
 var betaOrganizationPluginsUpdate = cli.Command{
 	Name:    "update",
-	Usage:   "Change which stored version of an organization-owned Plugin is served to\nmembers, for example to roll back to an earlier one. This pins the served\nversion: later uploads are stored but no longer change what is served, and\npinning cannot currently be undone, here or in claude.ai.",
+	Usage:   "Change which stored version of an organization-owned Plugin is served to\nmembers, for example to roll back to an earlier one. This pins the served\nversion: later uploads through this API are stored but no longer change what is\nserved, and pinning cannot currently be undone, here or in claude.ai.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "plugin-id",
-			Usage:     "ID of the Plugin (prefixed `plugin_`).",
-			Required:  true,
-			PathParam: "plugin_id",
+			Name:        "plugin-id",
+			Usage:       "ID of the Plugin (prefixed `plugin_`).",
+			Required:    true,
+			PathParam:   "plugin_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:     "served-version-id",
@@ -89,7 +91,7 @@ var betaOrganizationPluginsUpdate = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -135,12 +137,12 @@ var betaOrganizationPluginsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "organization-id",
-			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404.",
+			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404. A key with no organization of its own must always pass `organization_id`.",
 			QueryPath: "organization_id",
 		},
 		&requestflag.Flag[string]{
 			Name:      "owner-type",
-			Usage:     "`organization` for Plugins in the organization's plugin marketplaces, `user` for Plugins in members' personal plugin marketplaces.",
+			Usage:     "`organization` for Plugins in the organization's plugin marketplaces, `user` for Plugins in members' personal plugin marketplaces.\n\nAllowed values: \"organization\", \"user\".",
 			QueryPath: "owner_type",
 		},
 		&requestflag.Flag[string]{
@@ -155,7 +157,7 @@ var betaOrganizationPluginsList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[int64]{
@@ -169,18 +171,19 @@ var betaOrganizationPluginsList = cli.Command{
 
 var betaOrganizationPluginsDelete = cli.Command{
 	Name:    "delete",
-	Usage:   "Permanently delete a Plugin and every version it holds, exactly as when an\nadministrator deletes it in claude.ai. The Plugin may belong to the organization\nor to a member, including a member who has since left the organization.",
+	Usage:   "Permanently delete a Plugin and every version it holds, exactly as when an\nadministrator deletes it in claude.ai. The Plugin may belong to the organization\nor to a member, including a member who has since left the organization. Do not\ndelete a Plugin only because your pipeline did not create it: a member or an\nadministrator might have added it in claude.ai.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "plugin-id",
-			Usage:     "ID of the Plugin (prefixed `plugin_`).",
-			Required:  true,
-			PathParam: "plugin_id",
+			Name:        "plugin-id",
+			Usage:       "ID of the Plugin (prefixed `plugin_`).",
+			Required:    true,
+			PathParam:   "plugin_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},

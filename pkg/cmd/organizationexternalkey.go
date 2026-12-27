@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -30,8 +30,13 @@ var organizationExternalKeysCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "geo",
-			Usage:    "Data residency geo. Only `us` is supported.",
+			Usage:    "Data residency geo. Only `us` is supported.\n\nAllowed values: \"us\".",
 			BodyPath: "geo",
+		},
+		&requestflag.Flag[*string]{
+			Name:     "user-profile-id",
+			Usage:    "ID of a user profile to bind the key to. A user profile represents one of your customers: bind a customer's key to that customer's user profile. A key bound to a user profile can only be attached to a Workspace that has the same user profile, and the binding cannot be changed later. Omit this field only for your organization's own key, never a customer's. A key created without a user profile ID can't be attached to a Workspace that has a user profile, and you can't add one to the key later.",
+			BodyPath: "user_profile_id",
 		},
 	},
 	Action:          handleOrganizationExternalKeysCreate,
@@ -55,7 +60,7 @@ var organizationExternalKeysCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "provider-config.kms-arn",
-			Usage:      "Full ARN of the AWS KMS key. On Claude Platform on AWS the key must be a single-Region key in your organization's own AWS account; cross-account keys, multi-Region keys, and alias ARNs are rejected.",
+			Usage:      "Full ARN of the AWS KMS key. On Claude Platform on AWS, alias ARNs are rejected, and your organization's own key must be a single-Region key.",
 			InnerField: "kms_arn",
 		},
 		&requestflag.InnerFlag[*string]{
@@ -110,7 +115,7 @@ var organizationExternalKeysUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "geo",
-			Usage:    "Data residency geo. Only `us` is supported.",
+			Usage:    "Data residency geo. Only `us` is supported.\n\nAllowed values: \"us\".",
 			BodyPath: "geo",
 		},
 		&requestflag.Flag[map[string]any]{
@@ -140,7 +145,7 @@ var organizationExternalKeysUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "provider-config.kms-arn",
-			Usage:      "Full ARN of the AWS KMS key. On Claude Platform on AWS the key must be a single-Region key in your organization's own AWS account; cross-account keys, multi-Region keys, and alias ARNs are rejected.",
+			Usage:      "Full ARN of the AWS KMS key. On Claude Platform on AWS, alias ARNs are rejected, and your organization's own key must be a single-Region key.",
 			InnerField: "kms_arn",
 		},
 		&requestflag.InnerFlag[*string]{

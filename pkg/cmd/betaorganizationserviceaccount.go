@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -30,7 +30,7 @@ var betaOrganizationServiceAccountsCreate = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "organization-role",
-			Usage:    "Org-level role. Defaults to `developer`.",
+			Usage:    "Org-level role. Defaults to `developer`.\n\nAllowed values: \"admin\", \"developer\".",
 			BodyPath: "organization_role",
 		},
 		&requestflag.Flag[[]string]{
@@ -82,7 +82,7 @@ var betaOrganizationServiceAccountsUpdate = cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "organization-role",
-			Usage:    "Replaces the org-level role. Omit or send `null` to leave unchanged.",
+			Usage:    "Replaces the org-level role. Omit or send `null` to leave unchanged.\n\nAllowed values: \"admin\", \"developer\".",
 			BodyPath: "organization_role",
 		},
 		&requestflag.Flag[[]string]{

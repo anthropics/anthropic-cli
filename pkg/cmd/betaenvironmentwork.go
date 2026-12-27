@@ -4,17 +4,17 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
 var betaEnvironmentsWorkRetrieve = cli.Command{
 	Name:    "retrieve",
-	Usage:   "Note: these endpoints are called automatically by the pre-built environment\nworker provided in the SDKs and CLI, for orchestrating sessions with self-hosted\nsandbox environments. They are included here as a reference; you do not need to\ninvoke them directly.",
+	Usage:   "Retrieve detailed information about a specific work item.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -44,7 +44,7 @@ var betaEnvironmentsWorkRetrieve = cli.Command{
 
 var betaEnvironmentsWorkUpdate = cli.Command{
 	Name:    "update",
-	Usage:   "Note: these endpoints are called automatically by the pre-built environment\nworker provided in the SDKs and CLI, for orchestrating sessions with self-hosted\nsandbox environments. They are included here as a reference; you do not need to\ninvoke them directly.",
+	Usage:   "Update work item metadata with merge semantics.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -80,7 +80,7 @@ var betaEnvironmentsWorkUpdate = cli.Command{
 
 var betaEnvironmentsWorkList = cli.Command{
 	Name:    "list",
-	Usage:   "Note: these endpoints are called automatically by the pre-built environment\nworker provided in the SDKs and CLI, for orchestrating sessions with self-hosted\nsandbox environments. They are included here as a reference; you do not need to\ninvoke them directly.",
+	Usage:   "List work items in an environment.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -160,7 +160,7 @@ var betaEnvironmentsWorkHeartbeat = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "expected-last-heartbeat",
-			Usage:     "Expected last_heartbeat for conditional update (optimistic concurrency). Use literal 'NO_HEARTBEAT' to claim an unclaimed lease (first heartbeat). For subsequent heartbeats, echo the server's previous last_heartbeat value exactly. Returns 412 Precondition Failed if the actual value doesn't match.",
+			Usage:     "Expected last_heartbeat for conditional update (optimistic concurrency). Use literal 'NO_HEARTBEAT' to claim an unclaimed lease (first heartbeat). For subsequent heartbeats, echo the server's previous last_heartbeat value exactly. Returns 412 Precondition Failed if the actual value doesn't match. The server does not compare the value when the work item is 'stopping' or 'stopped'.",
 			QueryPath: "expected_last_heartbeat",
 		},
 		&requestflag.Flag[[]string]{
@@ -235,7 +235,7 @@ var betaEnvironmentsWorkStats = cli.Command{
 
 var betaEnvironmentsWorkStop = cli.Command{
 	Name:    "stop",
-	Usage:   "Note: these endpoints are called automatically by the pre-built environment\nworker provided in the SDKs and CLI, for orchestrating sessions with self-hosted\nsandbox environments. They are included here as a reference; you do not need to\ninvoke them directly.",
+	Usage:   "Stop a work item, initiating graceful or forced shutdown.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

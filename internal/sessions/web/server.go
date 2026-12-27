@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 // server is the viewer's HTTP handler. GET / trades a one-time boot code for
@@ -27,6 +29,8 @@ type server struct {
 
 	bootMu    sync.Mutex
 	bootCodes map[string]time.Time // unspent code → expiry
+
+	redirectDir *securefs.OwnedRoot // its page carries the first boot code to the browser; nil with no browser to open
 }
 
 func newServer(session Session, page []byte, host, consoleURL string) *server {
@@ -110,10 +114,14 @@ func (srv *server) serveIndex(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(bytes.ReplaceAll([]byte(resumePage), []byte(nonceMarker), []byte(nonce)))
 		return
 	}
+	srv.removeRedirectFile()
+	fields := map[string]string{"eventsURL": "/events", "sendURL": "/send", "token": srv.token}
+	// The viewer shows its Console link whenever the key is present.
+	if srv.consoleURL != "" {
+		fields["consoleURL"] = srv.consoleURL
+	}
 	// json.Marshal escapes <, > and & so the config cannot close its <script>.
-	config, _ := json.Marshal(map[string]string{
-		"eventsURL": "/events", "sendURL": "/send", "token": srv.token, "consoleURL": srv.consoleURL,
-	})
+	config, _ := json.Marshal(fields)
 	configScript := append(append([]byte(`<script type="application/json" id="session-viewer-config">`), config...), []byte("</script>"+stashScript)...)
 	page := bytes.Replace(srv.page, []byte(configMarker), configScript, 1)
 	page = bytes.ReplaceAll(page, []byte(nonceMarker), []byte(nonce))

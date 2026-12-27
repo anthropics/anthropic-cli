@@ -36,7 +36,7 @@ type toolResult struct {
 	text    string
 }
 
-// workerRunSession is a fake control plane for one session with memory
+// workerRunSession is a fake API server for one session with memory
 // stores attached: the session lookup, the stores' listings, the lease
 // heartbeat and stop, and an event stream that emits calls one at a time,
 // each after the previous result was posted, then terminates the session.
@@ -136,9 +136,14 @@ func (s *workerRunSession) stream(w http.ResponseWriter, r *http.Request) {
 		}
 		data, _ := json.Marshal(map[string]any{
 			"type": "agent.tool_use", "id": call.id, "name": call.name,
-			"input": call.input, "processed_at": "2026-05-11T12:00:00Z",
+			"input": call.input, "evaluated_permission": "allow", "processed_at": "2026-05-11T12:00:00Z",
 		})
 		fmt.Fprintf(w, "event: agent.tool_use\ndata: %s\n\n", data)
+		idle, _ := json.Marshal(map[string]any{
+			"type": "session.status_idle", "id": "idle_" + call.id, "processed_at": "2026-05-11T12:00:00Z",
+			"stop_reason": map[string]any{"type": "requires_action", "event_ids": []string{call.id}},
+		})
+		fmt.Fprintf(w, "event: session.status_idle\ndata: %s\n\n", idle)
 		flusher.Flush()
 		for {
 			if _, ok := s.result(call.id); ok {
@@ -150,6 +155,8 @@ func (s *workerRunSession) stream(w http.ResponseWriter, r *http.Request) {
 			case <-time.After(2 * time.Millisecond):
 			}
 		}
+		fmt.Fprintf(w, "event: session.status_running\n"+
+			`data: {"type":"session.status_running","id":"running_%s","processed_at":"2026-05-11T12:00:00Z"}`+"\n\n", call.id)
 	}
 	_, _ = io.WriteString(w, "event: session.status_terminated\n"+
 		`data: {"type":"session.status_terminated","id":"evt_term","processed_at":"2026-05-11T12:00:00Z"}`+"\n\n")
@@ -211,7 +218,7 @@ func TestWorkerRunFileToolsReachMemoryStores(t *testing.T) {
 			"--session-id", "ses_1", "--work-id", "work_1", "--environment-id", "env_1",
 			"--base-url", server.URL,
 			"--work-secret-file", workSecretFile(t, base64.RawURLEncoding.EncodeToString(token)),
-			"--workdir", workdir,
+			"--workdir", workdir, "--allowed-root", t.TempDir(),
 		)
 	}()
 	select {
@@ -231,10 +238,10 @@ func TestWorkerRunFileToolsReachMemoryStores(t *testing.T) {
 	want("read_store", false, "remembered")
 	want("write_store", false, "")
 	want("write_read_only_store", true, "read-only")
-	want("read_outside", true, "outside the session's working directory")
-	want("read_dot_dot", true, "outside the session's working directory")
-	want("read_symlink_out_of_store", true, "outside the session's working directory")
-	want("read_through_symlinked_dir", true, "outside the session's working directory")
+	want("read_outside", true, "outside the ")
+	want("read_dot_dot", true, "outside the ")
+	want("read_symlink_out_of_store", true, "outside the ")
+	want("read_through_symlinked_dir", true, "outside the ")
 	want("glob_store", false, "note.md")
 
 	// The symlinks were still in the store when the final sync and the store

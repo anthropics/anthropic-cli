@@ -3,8 +3,6 @@ package core
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -160,13 +158,13 @@ func (l *Loader) resolvePathRef(ctx context.Context, src *Source, slot RefSlot, 
 // and must resolve, so it is passed through and left to fail loudly.
 func (l *Loader) matchRef(pattern string, slot RefSlot) ([]string, error) {
 	if !isGlob(pattern) {
-		if _, err := os.Stat(pattern); err != nil {
+		if _, err := isDir(pattern); err != nil {
 			return nil, err
 		}
 		return []string{pattern}, nil
 	}
 
-	candidates, err := filepath.Glob(pattern)
+	candidates, err := glob(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("bad pattern: %w", err)
 	}
@@ -183,7 +181,7 @@ func (l *Loader) matchRef(pattern string, slot RefSlot) ([]string, error) {
 // couldBe reports whether a glob match plausibly denotes one of the given
 // kinds.
 func (l *Loader) couldBe(path string, allowed []Kind) bool {
-	st, err := os.Stat(path)
+	dir, err := isDir(path)
 	if err != nil {
 		return false
 	}
@@ -191,7 +189,7 @@ func (l *Loader) couldBe(path string, allowed []Kind) bool {
 	if kind, ok := l.registry.schema.IsResourceDir(probe); ok {
 		return slices.Contains(allowed, kind)
 	}
-	if st.IsDir() {
+	if dir {
 		return false
 	}
 	c, err := l.open(path)

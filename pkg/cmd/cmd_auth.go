@@ -18,13 +18,15 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
-	"runtime"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/config"
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
+	"github.com/anthropics/anthropic-cli/v2/internal/secureprocess"
+	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
+	"github.com/anthropics/anthropic-sdk-go/v2/config"
 	"github.com/urfave/cli/v3"
 )
 
@@ -52,9 +54,8 @@ type tokenResponse struct {
 	ExpiresIn    int    `json:"expires_in"`
 	TokenType    string `json:"token_type"`
 	Scope        string `json:"scope"`
-	// Organization, Account, and Workspace come from oauth-server's
-	// token_metadata_extension hook (api/oauth_server/oauth/grants/extensions.py)
-	// on the AuthorizationCode and RefreshToken grants. Workspace is
+	// Organization, Account, and Workspace are returned on the
+	// authorization code and refresh token grants. Workspace is
 	// populated when the authorization was bound to one (either via the
 	// authorize URL workspace_id param or via the Console picker), and
 	// carries the tagged `wrkspc_...` form so it round-trips with the
@@ -96,15 +97,13 @@ func init() {
 						Sources: cli.EnvVars("ANTHROPIC_CONSOLE_URL"),
 					},
 					&cli.StringFlag{
-						Name:    "base-url",
-						Usage:   "API base URL for token exchange (default: " + defaultBaseURL + ")",
-						Sources: cli.EnvVars("ANTHROPIC_BASE_URL"),
+						Name:  "base-url",
+						Usage: "API base URL for token exchange (default: " + defaultBaseURL + ")",
 						// Hidden so --help lists --base-url once (the root
-						// command also defines it as a global flag). Kept as a
-						// local flag for the ANTHROPIC_BASE_URL env source,
-						// which the global flag doesn't provide. No Value: —
-						// resolveBaseURL falls through to the profile's
-						// base_url then defaultBaseURL.
+						// command also defines it as a global flag). No env
+						// source or Value: authLogin falls through to
+						// ANTHROPIC_BASE_URL, the profile's base_url, then
+						// defaultBaseURL.
 						Hidden: true,
 					},
 					&cli.BoolFlag{
@@ -146,7 +145,7 @@ func init() {
 			},
 			{
 				Name:   "logout",
-				Usage:  "Remove stored credentials",
+				Usage:  "Revoke and remove stored credentials",
 				Action: authLogout,
 				Flags: []cli.Flag{
 					&cli.BoolFlag{
@@ -197,12 +196,20 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	// `auth login` writes configs/<profile>.json only when the profile doesn't
 	// exist yet. Re-login on an existing profile produces credentials only —
 	// the config is user-authored intent and login mustn't rewrite it.
-	// TOCTOU: another process could create the profile between this stat and
+	// TOCTOU: another process could create the profile between this read and
 	// the SaveProfile call below (after the network round-trip). Accepted —
 	// `auth login` is interactive and not expected to run concurrently against
 	// the same profile; the race window is bounded by user approval latency.
-	_, statErr := os.Stat(config.ProfilePath(dir, profile))
-	bootstrapping := errors.Is(statErr, fs.ErrNotExist)
+	_, profileErr := readTrustedFile(config.ProfilePath(dir, profile), securefs.ReadUncheckedFile)
+	bootstrapping := errors.Is(profileErr, fs.ErrNotExist)
+	if !bootstrapping && c.Root().String("profile") != "" && c.String("console-url") == "" {
+		// The variable still applies to a new profile, which saves it, and with a
+		// Console URL, which must be for the same deployment.
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
+	if err := checkBaseURLEnv(c.String("base-url")); err != nil {
+		return err
+	}
 	if bootstrapping {
 		fmt.Fprintf(os.Stderr, "Creating profile %q.\n", profile)
 	}
@@ -225,7 +232,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	if config.RequireSecureTokenEndpoint(consoleURL) != nil {
 		return fmt.Errorf("refusing to sign in through non-https console URL %q", consoleURL)
 	}
-	baseURL := resolveBaseURL(c.String("base-url"), prev)
+	baseURL := resolveBaseURL(cmp.Or(c.String("base-url"), os.Getenv("ANTHROPIC_BASE_URL")), prev)
 	if err := config.RequireSecureTokenEndpoint(baseURL); err != nil {
 		return err
 	}
@@ -275,7 +282,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 			params.Set("workspace_id", workspaceID)
 		}
 		if wantOrg != "" {
-			// Console's OAuthConsentPage reads ?orgUUID= and auto-switches to
+			// The consent page reads ?orgUUID= and auto-switches to
 			// that org (skipping the switcher) when the signed-in account is a
 			// member, or shows a no-access error when not. The mismatch guard
 			// below against the token response's organization.uuid remains the
@@ -410,7 +417,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 
 	gotOrg := tok.Organization.UUID
 	if wantOrg != "" && gotOrg != "" && wantOrg != gotOrg {
-		// Console's OAuthConsentPage enforces ?orgUUID (auto-switches members,
+		// The consent page enforces ?orgUUID (auto-switches members,
 		// blocks non-members), so a post-exchange mismatch should only happen
 		// if the authorize URL was hand-edited or via a Console bug. Warn and
 		// proceed rather than discarding a valid token.
@@ -418,7 +425,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 			"⚠  Authorized into organization %s (%s), but profile %q has organization_id=%s.\n"+
 				"   Console enforces the requested org, so this likely means the authorize URL was edited.\n"+
 				"   Run `ant profile set organization_id %s --profile %s` to retarget the profile, or re-login.\n",
-			gotOrg, tok.Organization.Name, profile, wantOrg, gotOrg, profile)
+			gotOrg, termsafe.Escape(tok.Organization.Name), profile, wantOrg, gotOrg, profile)
 	}
 
 	// Effective workspace: prefer what the token is actually bound to (the
@@ -454,7 +461,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 			}
 			cfg.AuthenticationInfo.UserOAuth.Scope = scope
 		}
-		if c.IsSet("base-url") && baseURL != defaultBaseURL {
+		if baseURL != defaultBaseURL {
 			cfg.BaseURL = baseURL
 		}
 		if c.IsSet("console-url") {
@@ -510,6 +517,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 		OrganizationUUID: tok.Organization.UUID,
 		OrganizationName: tok.Organization.Name,
 		AccountEmail:     tok.Account.EmailAddress,
+		AccountUUID:      tok.Account.UUID,
 		WorkspaceID:      tok.Workspace.ID,
 		WorkspaceName:    tok.Workspace.Name,
 	}); err != nil {
@@ -522,10 +530,10 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 	//   - profile came from active_config / "default" → only write
 	//     active_config when none exists yet (don't retarget by accident).
 	prevActive := ""
-	if data, err := os.ReadFile(config.ActiveConfigPath(dir)); err == nil {
+	if data, err := readTrustedFile(config.ActiveConfigPath(dir), securefs.ReadUncheckedFile); err == nil {
 		prevActive = strings.TrimSpace(string(data))
 	}
-	wantActivate := c.Root().IsSet("profile") || prevActive == ""
+	wantActivate := profileIsExplicit(c) || prevActive == ""
 	activated := false
 	if wantActivate && prevActive != profile {
 		if err := config.SetActiveProfile(dir, profile); err != nil {
@@ -540,7 +548,7 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 		fmt.Fprintf(os.Stderr, "✓ Logged in as profile %q.\n", profile)
 	}
 	if tok.Organization.UUID != "" {
-		fmt.Fprintf(os.Stderr, "  organization: %s (%s)\n", tok.Organization.Name, tok.Organization.UUID)
+		fmt.Fprintf(os.Stderr, "  organization: %s (%s)\n", termsafe.Escape(tok.Organization.Name), tok.Organization.UUID)
 	}
 	switch {
 	case effectiveWorkspaceID == "":
@@ -565,8 +573,20 @@ func authLogin(ctx context.Context, c *cli.Command) error {
 }
 
 func authLogout(ctx context.Context, c *cli.Command) error {
+	if c.Root().String("profile") != "" {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
+	if err := checkBaseURLEnv(""); err != nil {
+		return err
+	}
 	dir := config.DefaultDir()
 	if c.Bool("all") {
+		revokeAllTokens(ctx, dir)
+		trusted, err := securefs.Trust(dir)
+		if err != nil {
+			return err
+		}
+		root := securefs.RootAt(trusted, securefs.OwnerOnly)
 		// Remove only what we own, never RemoveAll(dir) — DefaultDir() respects
 		// ANTHROPIC_CONFIG_DIR, so a misconfigured env var pointing at $HOME
 		// would otherwise be catastrophic.
@@ -575,7 +595,7 @@ func authLogout(ctx context.Context, c *cli.Command) error {
 			config.CredentialsDir(dir),
 			config.ActiveConfigPath(dir),
 		} {
-			if err := os.RemoveAll(p); err != nil && !os.IsNotExist(err) {
+			if err := root.RemoveTree(filepath.Base(p)); err != nil {
 				return err
 			}
 		}
@@ -583,15 +603,19 @@ func authLogout(ctx context.Context, c *cli.Command) error {
 		return nil
 	}
 	profile, _ := activeProfile(c)
+	revokeProfileTokens(ctx, dir, profile)
 	// Logout removes only the credential. The profile config (organization_id,
 	// workspace_id, base_url, auth block) is durable, user- or MDM-provisioned
 	// intent and survives logout untouched — re-login reuses it instead of
 	// re-prompting. To switch org without editing the profile, pass
 	// `ant auth login --organization-id <id>`; to change the profile's binding,
 	// use `ant profile set organization_id <id>`.
-	path := config.ProfileCredentialsPath(dir, profile)
-	if err := os.Remove(path); err != nil {
-		if os.IsNotExist(err) {
+	credentials, err := securefs.Trust(config.CredentialsDir(dir))
+	if err != nil {
+		return err
+	}
+	if err := securefs.RootAt(credentials, securefs.OwnerOnly).Remove(profile + ".json"); err != nil {
+		if errors.Is(err, securefs.NotFound) {
 			fmt.Fprintf(os.Stderr, "Not logged in (profile %q).\n", profile)
 			return nil
 		}
@@ -622,6 +646,7 @@ type storedCredentials struct {
 // Degrades gracefully when one or both pieces are missing (older creds files
 // may lack them).
 func loggedInSummary(orgName, accountEmail string) string {
+	orgName = termsafe.Escape(orgName)
 	switch {
 	case orgName != "" && accountEmail != "":
 		return fmt.Sprintf("to %s as %s", orgName, accountEmail)
@@ -648,7 +673,7 @@ func resolveCredentialsPath(cfg *config.Config, dir, profile string) string {
 // it read from alongside the parsed contents.
 func readCredentials(cfg *config.Config, dir, profile string) (storedCredentials, string, error) {
 	credsPath := resolveCredentialsPath(cfg, dir, profile)
-	data, err := os.ReadFile(credsPath)
+	data, err := readTrustedFile(credsPath, securefs.ReadSecretFile)
 	if err != nil {
 		return storedCredentials{}, credsPath, err
 	}
@@ -660,14 +685,21 @@ func readCredentials(cfg *config.Config, dir, profile string) (storedCredentials
 }
 
 func authStatus(ctx context.Context, c *cli.Command) error {
+	if profileFlagInUse(c.Root()) {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
 	dir := config.DefaultDir()
 	profile, profileSource := activeProfileWithSource(c, dir)
 
+	jsonOpts, asJSON := requestedJSON(c, "auth status")
+
 	out := os.Stdout
-	fmt.Fprintf(out, "Active profile:  %s (%s)\n", profile, profileSource)
-	fmt.Fprintf(out, "Config dir:      %s\n", dir)
-	fmt.Fprintf(out, "Profile config:  %s\n", config.ProfilePath(dir, profile))
-	fmt.Fprintf(out, "Credentials:     %s\n", config.ProfileCredentialsPath(dir, profile))
+	if !asJSON {
+		fmt.Fprintf(out, "Active profile:  %s (%s)\n", profile, profileSource)
+		fmt.Fprintf(out, "Config dir:      %s\n", dir)
+		fmt.Fprintf(out, "Profile config:  %s\n", config.ProfilePath(dir, profile))
+		fmt.Fprintf(out, "Credentials:     %s\n", config.ProfileCredentialsPath(dir, profile))
+	}
 
 	cfg, cfgErr := loadProfileConfig(dir, profile)
 	var creds storedCredentials
@@ -678,31 +710,35 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	profileTokenPresent := cfgErr == nil && cfg != nil && credsErr == nil && creds.AccessToken != ""
 
 	root := c.Root()
-	warnIfCredentialOnCommandLine(os.Stderr)
 	if err := applyStdinCredential(root); err != nil {
 		return err
 	}
-	apiKey, apiKeySet := directCredential(root, "api-key")
-	authToken, authTokenSet := directCredential(root, "auth-token")
+	apiKey, apiKeySet := anthropicCredential(root, "api-key")
+	authToken, authTokenSet := anthropicCredential(root, "auth-token")
 	fed := federationFromRoot(root)
 	fedReady := fed.AnySet() && len(fed.Missing()) == 0
 	fedMissing := fed.Missing()
 	gc := googleCloudFromRoot(root)
 	gcSet := gc.AnySet()
 	aw := awsFromRoot(root)
+	fd := foundryFromRoot(root)
+	br := bedrockFromRoot(root)
 
 	// Credential tier mirrors getDefaultRequestOptions exactly. Note that
 	// partial federation config (fed.AnySet() but not fedReady) does NOT
 	// claim the slot — it fails loudly at request time instead. The warning
 	// below surfaces that state explicitly.
 	profileExplicit := profileIsExplicit(c)
+	profileChosen := profileTokenPresent || credsErr != nil && !os.IsNotExist(credsErr)
 	credWinner := 0
 	switch {
 	case apiKeySet:
 		credWinner = 1
 	case authTokenSet:
 		credWinner = 2
-	case profileTokenPresent && profileExplicit:
+	case requireNamedProfile(c) != nil:
+		// Requests fail, whatever else is configured.
+	case profileChosen && profileExplicit:
 		credWinner = 3
 	case fedReady:
 		credWinner = 4
@@ -710,13 +746,34 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		credWinner = 5
 	case aw.AnySet():
 		credWinner = 6
-	case profileTokenPresent:
+	case fd.AnySet():
 		credWinner = 7
+	case br.AnySet():
+		credWinner = 8
+	case profileChosen:
+		credWinner = 9
+	}
+
+	if asJSON {
+		status := authStatusJSON{ActiveProfile: profile, ConfigDir: dir}
+		// In the order of credWinner.
+		status.Credential = nullable([]string{"", "api_key", "auth_token", "profile", "federation", "google_cloud", "aws", "foundry", "bedrock", "profile"}[credWinner])
+		if credWinner == 3 || credWinner == 9 {
+			status.OrganizationID = nullable(creds.OrganizationUUID)
+			if creds.ExpiresAt != 0 {
+				status.ExpiresAt = nullable(time.Unix(creds.ExpiresAt, 0).UTC().Format(time.RFC3339))
+			}
+		}
+		res, err := itemJSON(status)
+		if err != nil {
+			return err
+		}
+		return ShowJSON(res, jsonOpts)
 	}
 
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Credentials")
-	if credWinner == 3 || credWinner == 7 {
+	if credWinner == 3 || credWinner == 9 {
 		if who := loggedInSummary(creds.OrganizationName, creds.AccountEmail); who != "" {
 			fmt.Fprintf(out, "  Logged in %s\n", who)
 		}
@@ -728,8 +785,8 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		fmt.Fprintf(out, "  (profile config unreadable: %v)\n", cfgErr)
 	case credWinner == 0 && cfgErr == nil && cfg != nil && credsErr != nil && os.IsNotExist(credsErr):
 		fmt.Fprintf(out, "  (profile %q configured but not logged in — run `ant auth login`)\n", profile)
-	case credWinner == 0 && cfgErr == nil && cfg != nil && credsErr != nil:
-		fmt.Fprintf(out, "  (credentials unreadable: %v)\n", credsErr)
+	case credsErr != nil && !os.IsNotExist(credsErr):
+		fmt.Fprintf(out, "  (credentials unreadable: %s)\n", termsafe.Escape(credsErr.Error()))
 	case credWinner == 0:
 		fmt.Fprintln(out, "  (no credential configured — set ANTHROPIC_API_KEY or run `ant auth login`)")
 	}
@@ -750,7 +807,7 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		} else {
 			profileLabel += " [via active_config]"
 		}
-		writeRow(out, credWinner == 3 || credWinner == 7, profileLabel, formatSecret(creds.AccessToken, true))
+		writeRow(out, credWinner == 3 || credWinner == 9, profileLabel, formatSecret(creds.AccessToken, true))
 		exp := time.Unix(creds.ExpiresAt, 0)
 		writeDetail(out, "expires", fmt.Sprintf("%s (%s)", exp.Format(time.RFC3339), formatRemaining(time.Until(exp))))
 		// Prefer the credentials file's scope (what the live token was granted)
@@ -763,7 +820,7 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 			writeDetail(out, "scope", scope)
 		}
 		if creds.OrganizationUUID != "" {
-			writeDetail(out, "organization", fmt.Sprintf("%s (%s)", creds.OrganizationName, creds.OrganizationUUID))
+			writeDetail(out, "organization", fmt.Sprintf("%s (%s)", termsafe.Escape(creds.OrganizationName), creds.OrganizationUUID))
 		}
 		if cfg.AuthenticationInfo != nil && cfg.AuthenticationInfo.UserOAuth != nil {
 			if uo := cfg.AuthenticationInfo.UserOAuth; uo.ClientID != "" {
@@ -796,25 +853,44 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	}
 	if aw.AnySet() {
 		if aw.APIKey != "" {
-			writeRow(out, credWinner == 6, "AWS (API key, "+aw.apiKeySource(root)+")", formatSecret(aw.APIKey, true))
+			writeRow(out, credWinner == 6, "AWS (API key, "+aw.apiKeySource(root)+")", formatOpaqueSecret(aw.APIKey))
 		} else {
 			writeRow(out, credWinner == 6, "AWS", "AWS credential chain (request signing)")
 		}
 		writeDetail(out, "region", cmp.Or(aw.Region, "(from AWS_REGION or AWS_DEFAULT_REGION)"))
 		writeDetail(out, "workspace_id", cmp.Or(aw.WorkspaceID, "(not set)"))
 	}
+	if fd.AnySet() {
+		if fd.APIKey != "" {
+			writeRow(out, credWinner == 7 && !fd.usesAuthToken(), "Foundry (API key, "+credentialSourceLabel(root, "foundry-api-key")+")", formatOpaqueSecret(fd.APIKey))
+		}
+		if fd.AuthToken != "" {
+			writeRow(out, credWinner == 7 && fd.usesAuthToken(), "Foundry (Entra ID token, "+credentialSourceLabel(root, "foundry-auth-token")+")", formatOpaqueSecret(fd.AuthToken))
+		}
+		if fd.APIKey == "" && fd.AuthToken == "" {
+			writeRow(out, credWinner == 7, "Foundry", "(no API key or Entra ID token set)")
+		}
+		writeDetail(out, "resource", cmp.Or(fd.Resource, "(not set)"))
+	}
+	if br.AnySet() {
+		if br.APIKey != "" {
+			writeRow(out, credWinner == 8, "Bedrock (API key, AWS_BEARER_TOKEN_BEDROCK)", formatOpaqueSecret(br.APIKey))
+		} else {
+			writeRow(out, credWinner == 8, "Bedrock", "AWS credential chain (request signing)")
+		}
+		writeDetail(out, "region", br.Region)
+	}
 
 	// Surface the surprising-override case: the user ran `ant auth login` but
 	// has a credential env var set that silently beats the profile on every
-	// request.
-	// A credential piped via --api-key-stdin / --auth-token-stdin is a
+	// request. A credential piped via --api-key-stdin / --auth-token-stdin is a
 	// per-invocation choice, not an ambient override, so it doesn't warn.
 	envOverride := ""
 	switch {
-	case apiKeySet && !credentialFromStdin(root, "api-key"):
-		envOverride = "ANTHROPIC_API_KEY"
-	case !apiKeySet && authTokenSet && !credentialFromStdin(root, "auth-token"):
-		envOverride = "ANTHROPIC_AUTH_TOKEN"
+	case apiKeySet:
+		envOverride = credentialEnvVar(root, "api-key")
+	case authTokenSet:
+		envOverride = credentialEnvVar(root, "auth-token")
 	}
 	if profileTokenPresent && envOverride != "" {
 		fmt.Fprintln(out)
@@ -851,6 +927,10 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	case credWinner == 6:
 		// Likewise for AWS.
 		baseWinner = 6
+	case credWinner == 7:
+		baseWinner = 7
+	case credWinner == 8:
+		baseWinner = 8
 	case flagBaseURL != "":
 		baseWinner = 1
 	case envBaseURL != "":
@@ -884,6 +964,21 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 		}
 		writeRow(out, true, label, cmp.Or(aw.host(), "(set --aws-region)"))
 	}
+	if baseWinner == 7 {
+		label := "Foundry resource"
+		if fd.BaseURL != "" {
+			label = "--foundry-base-url / ANTHROPIC_FOUNDRY_BASE_URL"
+		}
+		writeRow(out, true, label, cmp.Or(fd.host(), "(set --foundry-resource)"))
+	}
+	if baseWinner == 8 {
+		if br.BaseURL != "" {
+			writeRow(out, true, "--bedrock-base-url / ANTHROPIC_BEDROCK_BASE_URL", br.BaseURL)
+		} else {
+			writeRow(out, true, "Bedrock (beta:bedrock:* commands)", br.controlPlaneHost())
+			writeRow(out, true, "Bedrock (other commands)", br.host())
+		}
+	}
 
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Organization")
@@ -908,7 +1003,7 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	}
 	if orgWinner == 3 {
 		if creds.OrganizationUUID != "" {
-			writeRow(out, true, "Token organization (from credentials)", fmt.Sprintf("%s (%s)", creds.OrganizationName, creds.OrganizationUUID))
+			writeRow(out, true, "Token organization (from credentials)", fmt.Sprintf("%s (%s)", termsafe.Escape(creds.OrganizationName), creds.OrganizationUUID))
 		} else {
 			writeRow(out, true, "Derived from credential (server-side)", "(determined at request time)")
 		}
@@ -1007,11 +1102,27 @@ func authStatus(ctx context.Context, c *cli.Command) error {
 	return nil
 }
 
+// authStatusJSON holds no part of any credential, because scripts tend to log JSON. Its keys are always present, since
+// --transform fails on a missing one.
+type authStatusJSON struct {
+	ActiveProfile string  `json:"active_profile"`
+	ConfigDir     string  `json:"config_dir"`
+	Credential    *string `json:"credential"`
+	// These describe the profile's login, and are null when another credential is in use.
+	OrganizationID *string `json:"organization_id"`
+	ExpiresAt      *string `json:"expires_at"`
+}
+
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 // activeProfileWithSource mirrors activeProfile but returns a human-readable
 // description of which tier resolved the active profile, for use in status
-// output. The global --profile flag's Sources include ANTHROPIC_PROFILE, so
-// IsSet covers both; the LookupEnv branch is a defensive fallback for callers
-// that pass a Command not yet Run() (or nil).
+// output.
 func activeProfileWithSource(c *cli.Command, dir string) (profile, source string) {
 	const explicitSrc = "from --profile / ANTHROPIC_PROFILE"
 	if c != nil && c.Root().IsSet("profile") {
@@ -1021,7 +1132,8 @@ func activeProfileWithSource(c *cli.Command, dir string) (profile, source string
 		return p, explicitSrc
 	}
 	activePath := config.ActiveConfigPath(dir)
-	if data, err := os.ReadFile(activePath); err == nil {
+	// Not checked: a refusal would quietly switch to the default profile.
+	if data, err := readTrustedFile(activePath, securefs.ReadUncheckedFile); err == nil {
 		if p := strings.TrimSpace(string(data)); p != "" {
 			return p, "from active_config file"
 		}
@@ -1067,9 +1179,15 @@ func formatSecret(s string, set bool) string {
 		return "(unset)"
 	}
 	if len(s) <= 16 {
-		return "(set, " + fmt.Sprint(len(s)) + " chars)"
+		return formatOpaqueSecret(s)
 	}
 	return s[:16] + "..."
+}
+
+// formatOpaqueSecret is for secrets with no fixed prefix, whose leading
+// characters are already key material.
+func formatOpaqueSecret(s string) string {
+	return "(set, " + fmt.Sprint(len(s)) + " chars)"
 }
 
 // formatRemaining renders a time.Duration as a short human string for token
@@ -1092,6 +1210,12 @@ func formatRemaining(d time.Duration) string {
 const printCredentialsRefreshThreshold = 120 * time.Second
 
 func authPrintCredentials(ctx context.Context, c *cli.Command) error {
+	if c.Root().String("profile") != "" {
+		os.Unsetenv("ANTHROPIC_BASE_URL")
+	}
+	if err := checkBaseURLEnv(""); err != nil {
+		return err
+	}
 	if c.Bool("access-token") && c.Bool("env") {
 		return fmt.Errorf("--access-token and --env are mutually exclusive")
 	}
@@ -1140,13 +1264,10 @@ func authPrintCredentials(ctx context.Context, c *cli.Command) error {
 			if tok.Scope != "" {
 				creds.Scope = tok.Scope
 			}
-			if tok.Organization.UUID != "" {
-				creds.OrganizationUUID = tok.Organization.UUID
-				creds.OrganizationName = tok.Organization.Name
-			}
-			if tok.Account.EmailAddress != "" {
-				creds.AccountEmail = tok.Account.EmailAddress
-			}
+			creds.OrganizationUUID = cmp.Or(creds.OrganizationUUID, tok.Organization.UUID)
+			creds.OrganizationName = cmp.Or(creds.OrganizationName, tok.Organization.Name)
+			creds.AccountEmail = cmp.Or(creds.AccountEmail, tok.Account.EmailAddress)
+			creds.AccountUUID = cmp.Or(creds.AccountUUID, tok.Account.UUID)
 			if err := config.WriteCredentials(credsPath, creds); err != nil {
 				return fmt.Errorf("write refreshed credentials: %w", err)
 			}
@@ -1174,7 +1295,7 @@ func authPrintCredentials(ctx context.Context, c *cli.Command) error {
 // print-credentials emits).
 func readFullCredentials(cfg *config.Config, dir, profile string) (config.Credentials, string, error) {
 	credsPath := resolveCredentialsPath(cfg, dir, profile)
-	data, err := os.ReadFile(credsPath)
+	data, err := readTrustedFile(credsPath, securefs.ReadSecretFile)
 	if err != nil {
 		return config.Credentials{}, credsPath, err
 	}
@@ -1186,10 +1307,8 @@ func readFullCredentials(cfg *config.Config, dir, profile string) (config.Creden
 }
 
 // refreshAccessToken redeems a refresh_token at /v1/oauth/token. Unlike
-// [exchangeCode], this sends a JSON body with the oauth-2025-04-20 beta —
-// the Python oauth-server requires that beta on the refresh_token grant for
-// user_oauth credentials. The federation beta is intentionally absent so the
-// request is not gateway-routed to api-go's jwt-bearer-only handler.
+// [exchangeCode], it sends a JSON body with the oauth-2025-04-20 beta, which
+// this grant requires, and never the federation beta.
 func refreshAccessToken(ctx context.Context, baseURL, clientID, refreshToken string) (*tokenResponse, error) {
 	if err := config.RequireSecureTokenEndpoint(baseURL); err != nil {
 		return nil, err
@@ -1299,16 +1418,9 @@ func waitForCallback(ctx context.Context, listener net.Listener, wantState strin
 }
 
 // exchangeCode redeems an authorization_code at /v1/oauth/token. It uses
-// form-encoding and no anthropic-beta header so the request lands on the
-// Python oauth_server (the established Claude Code path). The
-// oidc-federation-2026-04-01 beta header would route to api-go's userauth
-// handler, which currently only implements the jwt-bearer grant and rejects
-// authorization_code (api-go/core/betagating/interceptor.go).
-//
-// The Python oauth_server's AuthCodeTokenRequest model requires `state` on
-// the token exchange (not just the authorize redirect) as a bound CSRF
-// check across both legs — omitting it returns a 400 with
-// `oauth_request_parse_error`.
+// form encoding and no anthropic-beta header, because the token endpoint
+// rejects this grant with the federation beta. The exchange must repeat
+// `state`; omitting it returns a 400 with `oauth_request_parse_error`.
 func exchangeCode(ctx context.Context, baseURL, clientID, code, verifier, redirectURI, state string, debug bool) (*tokenResponse, error) {
 	if err := config.RequireSecureTokenEndpoint(baseURL); err != nil {
 		return nil, err
@@ -1634,19 +1746,18 @@ var stdin io.Reader = os.Stdin
 // openBrowser is a var so tests can stub the browser launch when exercising
 // the default (non --no-browser) login path.
 var openBrowser = func(url string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", url)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	default:
-		cmd = exec.Command("xdg-open", url)
+	return secureprocess.OpenURL(url, secureprocess.HostWithout(ownVariables, nil))
+}
+
+// readTrustedFile fails with fs.ErrNotExist if there is no file.
+func readTrustedFile(path string, read func(securefs.TrustedPath) (data []byte, found bool, err error)) ([]byte, error) {
+	trusted, err := securefs.Trust(path)
+	if err != nil {
+		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		return err
+	data, found, err := read(trusted)
+	if err == nil && !found {
+		err = &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
 	}
-	// Reap the child so it doesn't linger as a zombie until process exit.
-	go func() { _ = cmd.Wait() }()
-	return nil
+	return data, err
 }

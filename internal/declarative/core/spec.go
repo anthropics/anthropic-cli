@@ -25,8 +25,8 @@ type KindSpec struct {
 	IDPrefix string
 
 	// VersionField is the response field holding the resource's version, if it
-	// has one. Empty means the kind is unversioned, and drift can only be
-	// detected by fingerprinting the whole object.
+	// has one, which references pin and updates echo back. Empty means the
+	// kind is unversioned.
 	VersionField string
 	// VersionIsInt renders the version as a number rather than a string when
 	// it is sent back to the API.
@@ -35,6 +35,16 @@ type KindSpec struct {
 	// version back, under `version` in the request body, which is how the API
 	// rejects a racing writer.
 	UpdateNeedsVersion bool
+
+	// Stamp returns what the server says about when the resource last
+	// changed. The resource has drifted if this differs from the value recorded
+	// at the last apply. Nil means the kind has none, and never drifts.
+	Stamp func(remote map[string]any) string
+	// StampName is the name of the Stamp's field, such as "version", for the
+	// message that reports a moved Stamp.
+	StampName string
+	// StampHint, if set, follows that message.
+	StampHint string
 
 	// Destroy is what removal actually does, for plan output: most APIs
 	// offer archive, delete, or only one of the two.
@@ -53,7 +63,6 @@ type KindSpec struct {
 	Build func(c *Candidate) (map[string]any, error)
 
 	// Derived from Fields by NewRegistry.
-	computed      []string
 	writeOnly     []string
 	immutable     []string
 	clearable     []string
@@ -71,16 +80,13 @@ type KindSpec struct {
 // attribute. The zero value is an ordinary field: sent as written, compared as
 // written, preserved when omitted.
 type Field struct {
-	// Computed marks a value the server owns and the config does not set —
-	// timestamps, IDs, status. It is stripped before comparing, so a missing
-	// Computed marking shows up as drift that never clears.
-	Computed bool
 	// WriteOnly marks a value the server never returns. It cannot be compared,
 	// and it must never be printed. A "[]" segment in the path means "every
 	// element of this array".
 	WriteOnly bool
 	// Immutable marks a value fixed when the resource is created. Changing it
-	// needs a replace, which core refuses to do on the user's behalf.
+	// needs a replace, which core refuses to do on the user's behalf, and an
+	// update never sends it.
 	Immutable bool
 	// Clearable marks a value that deleting from the file should actually
 	// remove, by sending an explicit null. Without it the field follows the
@@ -169,6 +175,14 @@ func (s KindSpec) Clearable() []string { return s.clearable }
 
 // RefSlots lists the reference fields, in a stable order.
 func (s KindSpec) RefSlots() []RefSlot { return s.refs }
+
+// stamp returns obj's Stamp, or "" if the kind has none.
+func (s KindSpec) stamp(obj map[string]any) string {
+	if s.Stamp == nil || obj == nil {
+		return ""
+	}
+	return s.Stamp(obj)
+}
 
 // IsArchived reports whether the server's copy carries the kind's tombstone.
 // Archiving is a one-way door, so the only way forward is a new resource.

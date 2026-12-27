@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 
-	"github.com/anthropics/anthropic-cli/pkg/cmd"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
+	"github.com/anthropics/anthropic-cli/v2/pkg/cmd"
+	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -19,16 +21,16 @@ func main() {
 
 	if slices.Contains(os.Args, "__complete") {
 		prepareForAutocomplete(app)
-	}
-
-	if baseURL, ok := os.LookupEnv("ANTHROPIC_BASE_URL"); ok {
-		if err := cmd.ValidateBaseURL(baseURL, "ANTHROPIC_BASE_URL"); err != nil {
-			fmt.Fprintf(os.Stderr, "%s\n", err.Error())
-			os.Exit(1)
-		}
+	} else {
+		os.Args = cmd.NormalizeArgs(app, os.Args)
 	}
 
 	if err := app.Run(context.Background(), os.Args); err != nil {
+		// Elsewhere SIGPIPE has ended the program by now, but Windows has no such signal.
+		if cmd.IsStdoutClosed(err) {
+			return
+		}
+
 		exitCode := 1
 
 		// Check if error has a custom exit code
@@ -38,24 +40,36 @@ func main() {
 
 		var apierr *anthropic.Error
 		if errors.As(err, &apierr) {
-			fmt.Fprintf(os.Stderr, "%s %q: %d %s\n", apierr.Request.Method, apierr.Request.URL, apierr.Response.StatusCode, http.StatusText(apierr.Response.StatusCode))
-			format := app.String("format-error")
 			json := gjson.Parse(apierr.RawJSON())
+			reason := fmt.Sprintf("%d %s", apierr.Response.StatusCode, http.StatusText(apierr.Response.StatusCode))
+			// An error event in a stream comes with the response that started the stream.
+			if apierr.Response.StatusCode < 400 {
+				reason = fmt.Sprintf("%s: %s", json.Get("error.type"), json.Get("error.message"))
+			}
+			summary := fmt.Sprintf("%s %q: %s", apierr.Request.Method, apierr.Request.URL, reason)
+			fmt.Fprintf(termsafe.Stderr, "%s\n", strings.Replace(err.Error(), apierr.Error(), summary, 1))
+			transform := app.String("transform-error")
+			if !json.Get(transform).Exists() {
+				transform = "" // Show the whole error instead.
+			}
+			format := app.String("format-error")
 			show_err := cmd.ShowJSON(json, cmd.ShowJSONOpts{
 				ExplicitFormat: app.IsSet("format-error"),
 				Format:         format,
+				RawOutput:      app.Bool("raw-output"),
+				Stdout:         os.Stderr,
 				Title:          "Error",
-				Transform:      app.String("transform-error"),
+				Transform:      transform,
 			})
 			if show_err != nil {
 				// Just print the original error:
-				fmt.Fprintf(os.Stderr, "%s\n", err.Error())
+				fmt.Fprintf(termsafe.Stderr, "%s\n", err.Error())
 			}
 		} else {
 			if cmd.CommandErrorBuffer.Len() > 0 {
-				os.Stderr.Write(cmd.CommandErrorBuffer.Bytes())
+				termsafe.Stderr.Write(cmd.CommandErrorBuffer.Bytes())
 			} else {
-				fmt.Fprintf(os.Stderr, "%s\n", err.Error())
+				fmt.Fprintf(termsafe.Stderr, "%s\n", err.Error())
 			}
 		}
 		os.Exit(exitCode)

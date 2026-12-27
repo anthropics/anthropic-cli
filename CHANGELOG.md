@@ -1,5 +1,774 @@
 # Changelog
 
+## [2.24.0](https://github.com/anthropics/anthropic-cli/compare/v2.23.0...v2.24.0) (2026-12-22)
+
+### Features
+
+* **api:** add support for Claude Tag Bundle credentials and domains
+* **api:** add support for creating and renaming Claude Tag Bundles
+* **api:** add support for resumption and server timeouts
+
+  Send the `resumption-2026-10-08` beta and enable `resumption` to continue a response that stopped at a limit. `server_timeout_minutes` sets how long the server works on a request. In the beta types, `stop_details` is now a union, so check its type before reading a refusal's fields.
+
+
+### Bug Fixes
+
+* **client:** correct recent regressions in local file handling
+
+
+### Chores
+
+* bump go sdk to v2.27.0
+* **docs:** describe how analytics reports round date ranges
+
+
+### Documentation
+
+* **api:** describe who can set Workspace safeguards_storage to none
+* use Claude Opus 5.6 and Sonnet 5.6 in examples
+
+## [2.23.0](https://github.com/anthropics/anthropic-cli/compare/v2.22.0...v2.23.0) (2026-12-21)
+
+### Features
+
+* **api:** add claude-opus-5-6, claude-sonnet-5-6, the schema_enforcement_failed stop reason, and thinking titles (beta)
+* **api:** add support for Academy enrollments
+* **api:** remove the endpoint that deletes Admin API keys
+
+
+### Bug Fixes
+
+* **cli:** keep the webhook signing key out of generated man pages
+* **cli:** stop ignoring arguments that follow an empty one
+
+  They now take effect, including command names, IDs and flags such as `--dry-run`, `--yes` and `--prune`. `ant help` also works now.
+
+
+### Performance Improvements
+
+* **cli:** make the release binaries smaller
+
+
+### Chores
+
+* bump go sdk to v2.26.0
+
+
+### Documentation
+
+* **api:** say which credentials can read a compliance review item
+
+## [2.22.0](https://github.com/anthropics/anthropic-cli/compare/v2.21.0...v2.22.0) (2026-12-18)
+
+### Features
+
+* **api:** add none to Workspace safeguards_storage for zero data retention
+
+
+### Bug Fixes
+
+* **auth:** refuse a credentials file that other users can read
+
+  `ant auth status` and `ant auth print-credentials` now refuse a credentials file that its group or other users can access, or that another user owns. To fix it, run `chmod 600` on the file.
+
+* don't report an error on Windows when the reader of the output stops early
+
+
+### Chores
+
+* bump go sdk to v2.25.0
+* **docs:** clarify sandbox, skill and S3 descriptions on Amazon Bedrock
+* **internal:** add file system and process modules
+* **internal:** read credential files through the internal file system module
+
+  A profile whose credentials file can't be reached, for example because its folder can't be entered, is no longer skipped: commands that use it fail.
+
+* **internal:** remove unreleased code
+
+
+### Documentation
+
+* **api:** attaching safeguards storage turns retention on with zero data retention
+
+
+### Refactors
+
+* **apply:** read and write files through the internal file system module
+
+  `ant apply` now leaves out files whose names have control or text-direction characters, such as the `Icon\r` that macOS leaves in folders. A skill URL now fails if its repository has more than 100,000 files and directories, or, on macOS and Windows, two files whose names differ only in case.
+
+## [2.21.0](https://github.com/anthropics/anthropic-cli/compare/v2.20.0...v2.21.0) (2026-12-16)
+
+### Features
+
+* **api:** add IAM user and root user caller types for Amazon Bedrock
+* **api:** add support for telemetry destinations outside beta
+* **worker:** add `--allowed-root` to `ant beta:worker poll` and `run`
+
+  The `read`, `write`, `edit`, `glob` and `grep` tools can use each directory named with the flag, as well as `--workdir` and the session's memory stores. Pass an absolute path, and repeat the flag for more directories. A path that leads out of these directories, through `..` or a symlink, is still refused. Without the flag nothing changes.
+
+
+### Bug Fixes
+
+* include the team ID in the macOS code signature
+
+
+### Chores
+
+* bump go sdk to v2.23.0
+* bump go sdk to v2.24.0
+* **docs:** update field descriptions for Amazon Bedrock
+* **docs:** use us-east-1 in the External Storage region examples
+* **internal:** update code owners
+
+
+### Build System
+
+* require Go 1.26.12 or later
+
+  This Go version prefers P-384 to X25519 in TLS handshakes. If a server, proxy or firewall rejects the connection, set `GODEBUG=tlsdemote256ecc=0`.
+
+## [2.20.0](https://github.com/anthropics/anthropic-cli/compare/v2.19.0...v2.20.0) (2026-12-14)
+
+### Features
+
+* **api:** add chat and session tags to the usage and cost reports
+* **api:** add read-only repositories to Claude Tag Bundles
+* **api:** add support for plugins and plugin marketplaces outside beta
+
+  The beta plugins methods and commands no longer send the
+  ce-plugins-2026-09-01 beta header, which the API no longer needs.
+
+  In the SDK libraries, for beta callers: the errors and details types for
+  plugin_name_taken, registration_pending, scan_failed, scan_pending,
+  skill_name_taken and unsupported_charset lose their Beta prefix and move out of
+  the beta namespace. Plugin types that were nested under each use are now shared
+  named types. An installation setting's target no longer has an
+  organization_member variant. Names for the gitlab
+  marketplace source and the cli component type now follow each language's
+  spelling of GitLab and CLI.
+
+  content_scan.reason is now an enum, and its values change from kebab-case to
+  snake_case: credential-exposure becomes credential_exposure. Code that
+  compares the old strings stops matching, with no error.
+
+  In the SDK libraries and the CLI, the beta method and command that write a
+  plugin's installation setting are renamed from set to update, the name they
+  have outside beta.
+
+  Names with the word sha now follow each language's spelling of SHA: commit_sha
+  and last_sync_read_sha on plugin marketplaces, and sha on the beta Managed
+  Agents commit checkout.
+
+* **api:** filter the API key list by type and principal, list Admin API keys, and add `key_type`
+* **api:** read, update and delete Admin API keys
+
+
+### Chores
+
+* bump go sdk to v2.22.0
+* **docs:** note deprecated fields in doc comments and help text
+* **internal:** read boolean client options from the environment in one way
+* **internal:** use newer TLS settings in CI
+
+## [2.19.0](https://github.com/anthropics/anthropic-cli/compare/v2.18.0...v2.19.0) (2026-12-10)
+
+### Features
+
+* **api:** add claude.ai Project filtering and grouping to the usage and cost reports
+* **api:** add delivery_health.traces to beta telemetry destinations
+* **api:** add Project tag filtering and grouping to the usage and cost reports
+* **api:** add support for Project tags in the Admin API
+
+
+### Bug Fixes
+
+* **cli:** send text flags as typed when YAML would cut or join them
+
+
+### Performance Improvements
+
+* **cli:** print lists and streams without a heap copy of each item
+
+
+### Chores
+
+* bump go sdk to v2.21.0
+* **docs:** simplify descriptions of analytics counts
+* **docs:** state the 456-day limit on how far back usage reports can start
+* **internal:** tell reviewers how public names are cased
+
+## [2.18.0](https://github.com/anthropics/anthropic-cli/compare/v2.17.0...v2.18.0) (2026-12-09)
+
+### Features
+
+* **api:** add async tools and Managed Agents custom tool policies
+
+  Adds `status` on tool results, the `wait_20261101` tool and `capabilities.async_tools`. Managed Agents gains `async_tools` on sessions and deployments, and `permission_policy` on custom tools.
+
+* **api:** add Claude Tag Bundle repositories and plugins endpoints
+* **api:** add Connectors, Connector Requests and Connector Request Blocks to the Admin API
+* **api:** add support for reading and replacing the IP allowlist
+* **auth:** save the account ID with the login
+
+
+### Bug Fixes
+
+* **apply:** detect outside changes by updated_at alone, so new API fields are ignored and a paused deployment needs --force
+
+  Pausing and unpausing both move `updated_at`, and a deployment can pause itself after a failed run. To resume one, unpause it first, then apply once with `--force`.
+
+* **auth:** keep the login's saved details on token refresh
+
+  This includes fields that other programs saved, which `ant auth print-credentials` now prints too.
+
+* **cli:** show which file or step failed alongside an API error
+* **cli:** stop dropping rows when switching to raw JSON in the explorer
+
+
+### Performance Improvements
+
+* **cli:** decide on color once per list or stream, not for every item
+
+
+### Chores
+
+* bump go sdk to v2.20.0
+* **docs:** add deprecation messages to deprecated fields
+* **docs:** drop workspace removal advice from telemetry destinations
+* **docs:** use valid dates in Analytics API examples
+
+
+### Documentation
+
+* **api:** list the supported order_by values for the analytics endpoints
+
+## [2.17.0](https://github.com/anthropics/anthropic-cli/compare/v2.16.0...v2.17.0) (2026-12-07)
+
+### Features
+
+* **api:** add policy attestations and eligibility lists to beta user profiles
+
+  The beta user profiles resource no longer sends a beta value by default and has the same fields as the generally available resource, plus policy_attestations. It keeps the enrollment URL method.
+
+  Added: policy_attestations, eligibility list methods (list, retrieve, download), programs, enforcement_status, enforcement_actions and a filter on enforcement status when listing.
+
+  Removed: trust_grants and its type, external_id and external_user_onboarded_at. Use programs, external_user_details.reference_id and external_user_details.onboarded_at.
+
+  To read or write policy_attestations, pass the beta value platform-efs-attestation-2026-11-05. Each value is an object, or null to withdraw it. The eligibility list methods send that beta value themselves. Passing user-profiles-2026-08-18 or user-profiles-2026-09-04 returns that older format, which these types do not describe.
+
+* **api:** add user_profile_ids filter to list workspaces
+* **cli:** list environment variables in --help and the man page
+* **cli:** print API errors on stderr instead of stdout
+
+  Scripts that read an error's JSON from stdout need to read it from stderr instead.
+
+* **cli:** print lists as one YAML list with `--format yaml`
+
+
+### Bug Fixes
+
+* **apply:** end at a yes/no prompt on Ctrl-C
+
+  `ant apply` ignored Ctrl-C and SIGTERM while it waited for an answer. It now prints `Aborted.` and exits with code 130.
+
+* **apply:** finish and record the change in progress on Ctrl-C
+
+  Running `ant apply` again used to send an interrupted create a second time, which could create a duplicate. Press Ctrl-C a second time to stop at once.
+
+* **apply:** refuse to start while another `ant apply` is using the same `claude-lock.json`, which lost one run's resources
+* **auth:** make `auth status` and `profile list` follow `--format` and `--transform`
+* **auth:** say how to log in when the API refuses a request sent without a credential
+* **auth:** say that a profile doesn't exist instead of sending the request without a credential
+
+  This applies to a profile named by `--profile` or `ANTHROPIC_PROFILE`. A request with a missing profile also no longer signs in with federation or cloud platform settings instead.
+
+* **auth:** use the profile named by --profile when ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set
+
+  The variables are no longer used at all when you pass `--profile`, so a profile that doesn't exist or is logged out fails instead of signing in with the variable. A logged-out profile doesn't fall back to federation or a cloud platform either, and an `Authorization` or `x-api-key` line in `ANTHROPIC_CUSTOM_HEADERS` doesn't replace the profile's token. Without the flag, the variables still win over a profile named by `ANTHROPIC_PROFILE` and over the active profile.
+
+  A profile named by `--profile` also no longer sends its token to the host in `ANTHROPIC_BASE_URL`. Requests go to `--base-url`, then the profile's `base_url`, then `https://api.anthropic.com`. If a profile needs another host, save it with `ant --profile <name> profile set base_url <url>`.
+
+* **cli:** check `ANTHROPIC_BASE_URL` only in commands that use it
+* **client:** exit cleanly when the pager is closed with q or Ctrl-C
+* **client:** fail when the server answers with a web page instead of JSON
+* **client:** keep nested piped fields and let flags override them
+
+  A field inside a piped object is now sent even when it has no flag, so a misspelled or read-only field can return a 400. A flag such as --output-config.effort replaces that field of the piped object, and --output-config replaces the whole object.
+
+* **client:** print output directly when the pager cannot start
+* **client:** say what value a flag expects when it can't be parsed
+* **cli:** fail when the reply has no field that matches --transform
+* **cli:** read piped input for flags set to `-` or `@-`
+* **cli:** suggest the full command when its parent command is left out
+* **streaming:** print each event on a terminal as it arrives
+
+
+### Performance Improvements
+
+* **cli:** build flag names without a regular expression
+
+
+### Chores
+
+* bump go sdk to v2.19.0
+* **docs:** clarify when a user profile can be deleted
+* **docs:** reword Claude Code managed settings descriptions
+* **docs:** update telemetry destination descriptions
+* **internal:** drop unused linker flags from release builds
+* **tests:** use the API examples' values for maps of any values in generated tests
+
+
+### Build System
+
+* record root as the owner of the binary in Linux archives
+
+## [2.16.0](https://github.com/anthropics/anthropic-cli/compare/v2.15.0...v2.16.0) (2026-12-03)
+
+### Features
+
+* **api:** add the beta analytics list of projects in the new projects experience
+* **cli:** add --color and --no-color flags
+* **worker:** add `--max-concurrent-calls` to `ant beta:worker poll` and `run`
+
+  With a value above 1, or a negative value for no limit, the tool calls of different session threads run in parallel. Calls still run one at a time by default.
+
+
+### Bug Fixes
+
+* **apply:** don't report a new top-level API field as a change made outside this config
+
+  `ant apply` refused to run without `--force` when the API started returning a new top-level field for a deployment, environment, vault or memory store. This happened once its `updated_at` had moved, as when a deployment is paused, and at once if its `claude-lock.json` entry was written before 2.7.0. A field that neither your version of `ant` nor your file has, and that wasn't there when `ant` last created or updated the resource, is now left out of the check.
+
+
+### Chores
+
+* bump go sdk to v2.18.0
+* **deps:** bump grpc to v1.83.2 and x/net to v0.62.0
+
+  With tracing on, at most 64 `BAGGAGE` members are sent, down from 180. A malformed member is now reported on stderr, and the valid ones are still sent.
+
+* **docs:** clarify what a federation rule's match must contain
+* **docs:** update example request bodies
+* **docs:** use example.com in example email addresses
+* **internal:** add this repository's review rules
+* **internal:** send tool calls from a test's fake session server the way the API does
+
+
+### Documentation
+
+* **api:** clarify that max_tokens applies to each model call
+* **api:** clarify when SCIM-provisioned RBAC groups can be changed
+
+
+### Build System
+
+* require Go 1.26.11 or later
+
+## [2.15.0](https://github.com/anthropics/anthropic-cli/compare/v2.14.1...v2.15.0) (2026-12-01)
+
+### Features
+
+* **api:** add support for Claude Managed Agents on Amazon Bedrock
+* **apply:** manage agents and memory stores on Amazon Bedrock
+
+  With `--bedrock-region` in use, `ant apply` creates, updates and archives agents and memory stores on Amazon Bedrock, from the same files as elsewhere. It stops at a skill, an environment, a vault or a deployment, which Amazon Bedrock doesn't have. An agent's `execution_identity` and a memory store's `backend` are sent only on create, and `ant apply` refuses a change to either.
+
+* **auth:** sign in to Amazon Bedrock with --bedrock-region
+
+  `--bedrock-region` (`ANTHROPIC_BEDROCK_REGION`) sends requests to Amazon Bedrock in that region, signed with the credentials the AWS default credential chain finds. If `AWS_BEARER_TOKEN_BEDROCK` is set, its value is sent as a bearer token and requests aren't signed. The `beta:bedrock:*` commands require the region, and with it `ant messages create` goes to Amazon Bedrock too. `ANTHROPIC_API_KEY`, an auth token, a profile named with `--profile`, federation, and Google Cloud, AWS and Foundry settings take precedence, and `ant auth status` shows which is in use. `--bedrock-base-url` (`ANTHROPIC_BEDROCK_BASE_URL`) sends requests to another URL.
+
+* **sessions:** add `ant beta:bedrock:sessions connect`
+
+  It attaches to a session on Amazon Bedrock, with the same flags and views as `ant beta:sessions connect`.
+
+
+### Chores
+
+* bump go sdk to v2.17.0
+
+## [2.14.1](https://github.com/anthropics/anthropic-cli/compare/v2.14.0...v2.14.1) (2026-11-30)
+
+### Bug Fixes
+
+* **cli:** send every value when a flag for a nullable list is repeated
+
+  `--tool`, `--skill` and `--mcp-server` of `beta:agents update`, and `--vault-id` and `--resource` of `beta:deployments update`, sent only the last value. Each still accepts a whole list in one value, `null` or `[]`. On the four that take objects, a value that isn't an object or a list of objects, such as `--tool @file.json`, is now a usage error. It was sent as a string.
+
+* **cli:** write streamed output as it arrives when stdout is not a terminal
+
+  If the program reading a streaming or paginated command's output has already exited, the command now exits with status 0 however short that output is. Before, less than a screenful of output got the command killed by SIGPIPE, which can still happen with `--format yaml`.
+
+
+### Chores
+
+* bump go sdk to v2.16.0
+* **docs:** clarify which speed needs the fast mode beta header
+
+## [2.14.0](https://github.com/anthropics/anthropic-cli/compare/v2.13.0...v2.14.0) (2026-11-24)
+
+### Features
+
+* **api:** add Google-managed data controls for Google Cloud projects
+* **api:** add Google-managed data controls for user profiles
+* **api:** add support for compliance review cases, notices, and items
+
+
+### Bug Fixes
+
+* **cli:** show each flag's own description and allowed values in help
+
+
+### Chores
+
+* bump go sdk to v2.15.0
+* **docs:** update example workspace and API key IDs
+* **sandboxes:** publish the images and the Helm chart to Google Artifact Registry from the release workflow
+
+
+### Documentation
+
+* show what enum values mean
+
+## [2.13.0](https://github.com/anthropics/anthropic-cli/compare/v2.12.1...v2.13.0) (2026-11-23)
+
+### Features
+
+* **api:** add External Storage to the Admin API beta
+
+
+### Chores
+
+* bump go sdk to v2.14.0
+* **docs:** clarify when plugin archive downloads are recorded and who gave a share
+* **docs:** correct organization-type notes in usage and cost reports
+* **docs:** describe the user profile endpoints and link to the guide
+* **docs:** use realistic example values in more request bodies
+
+## [2.12.1](https://github.com/anthropics/anthropic-cli/compare/v2.12.0...v2.12.1) (2026-11-20)
+
+### Chores
+
+* bump go sdk to v2.13.0
+
+## [2.12.0](https://github.com/anthropics/anthropic-cli/compare/v2.11.0...v2.12.0) (2026-11-19)
+
+### Features
+
+* **api:** add Claude Code managed settings to the Admin API
+
+
+### Chores
+
+* bump go sdk to v2.12.0
+* **docs:** explain how the input-token rate limit types differ
+* **internal:** correct the comment on constant flags
+
+## [2.11.0](https://github.com/anthropics/anthropic-cli/compare/v2.10.0...v2.11.0) (2026-11-17)
+
+### Features
+
+* **api:** add beta support for the billing_policy request parameter
+* **api:** add webhook events for external key failure and recovery
+
+
+### Chores
+
+* bump go sdk to v2.11.0
+* **deps:** bump urfave/cli to v3.4.1
+* **docs:** clarify which AWS KMS keys a workspace can use on Claude Platform on AWS
+* **docs:** clarify which credential work get, update and list accept
+* **docs:** clarify which uploads a plugin pin holds back
+
+## [2.10.0](https://github.com/anthropics/anthropic-cli/compare/v2.9.0...v2.10.0) (2026-11-16)
+
+### Features
+
+* **api:** add Update Bundle, which sets a Claude Tag Bundle's instructions, and return instructions on Bundle
+* **api:** let the CLI fill Claude Tag bundle and target IDs from output
+
+
+### Bug Fixes
+
+* **sessions:** keep the viewer's one-time link out of the browser opener's arguments
+
+  `ant beta:sessions connect --web` now opens a temporary file that only you can read, and that file sends the browser on to the viewer. If the browser shows an error instead, because it can't read the temp directory, paste the link printed in the terminal into it.
+
+
+### Chores
+
+* bump go sdk to v2.10.0
+* **docs:** add an example value for the workspace name
+* **docs:** clarify which workspaces an external key can be attached to
+* **docs:** say when organization_id is required on plugin reads
+
+## [2.9.0](https://github.com/anthropics/anthropic-cli/compare/v2.8.0...v2.9.0) (2026-11-10)
+
+### Features
+
+* **api:** add reply_mode to Claude Tag Slack channel settings
+* **client:** read OpenTelemetry baggage from the BAGGAGE environment variable
+
+  While tracing is on, API requests send the value of `BAGGAGE` in the `baggage` header, the same way they continue the trace in `TRACEPARENT`.
+
+
+### Bug Fixes
+
+* **auth:** revoke tokens on the server at ant auth logout
+* **cli:** stop the JSON explorer crashing in a very short terminal or on an empty list
+
+
+### Chores
+
+* bump go sdk to v2.9.0
+* **docs:** clarify plugin delete and skill name conflict descriptions
+* **docs:** clarify when to omit user_profile_id on external keys
+* **docs:** note that Claude Tag settings accept self-hosted runner pools
+
+
+### Documentation
+
+* **examples:** show multiagent when creating a Managed Agents agent
+
+## [2.8.0](https://github.com/anthropics/anthropic-cli/compare/v2.7.1...v2.8.0) (2026-11-09)
+
+### Features
+
+* **api:** add parent organization filtering and grouping to the usage and cost reports
+
+
+### Bug Fixes
+
+* **auth:** print control characters in the organization name as visible escapes in `auth login` and `auth status`
+* **cli:** honor NO_COLOR, FORCE_COLOR and TERM=dumb when coloring output
+
+
+### Chores
+
+* bump go sdk to v2.8.0
+
+## [2.7.1](https://github.com/anthropics/anthropic-cli/compare/v2.7.0...v2.7.1) (2026-11-06)
+
+### Chores
+
+* **docs:** say when a work heartbeat does not compare its value
+
+## [2.7.0](https://github.com/anthropics/anthropic-cli/compare/v2.6.0...v2.7.0) (2026-11-05)
+
+### Features
+
+* **api:** add support for signing organization members out everywhere
+
+
+### Bug Fixes
+
+* **apply:** don't report a deployment, environment, vault or memory store as changed outside this config while its updated_at hasn't moved
+* **apply:** don't report an agent as changed outside this config when the API starts returning a new field
+* **client:** ask the terminal for its background color only in the explore view
+* **client:** wait for the pager to exit before reporting a failed response
+* **cli:** make --raw-output unquote strings picked with --transform-error
+* **cli:** report a mid-stream error by its type and message, not 200 OK
+
+
+### Chores
+
+* bump go sdk to v2.7.0
+* **internal:** tell contributors when a runtime type check belongs
+* **sessions:** ask the terminal for its background color when the terminal view opens
+
+## [2.6.0](https://github.com/anthropics/anthropic-cli/compare/v2.5.0...v2.6.0) (2026-11-04)
+
+### Features
+
+* **api:** add ids filter to list workspaces
+* **foundry:** add Microsoft Foundry support
+
+
+### Bug Fixes
+
+* **apply:** let only its owner read the cache in the user cache directory, and use a private cache for each run when that directory is missing or unusable
+* **auth:** show only the length of an AWS API key in auth status
+
+
+### Chores
+
+* **api:** update example values for pattern-constrained string fields
+* bump go sdk to v2.6.0
+* **docs:** clarify some API field descriptions
+* **docs:** correct Claude Tag direct message notes in usage reports
+* **docs:** update the telemetry destination headers description
+* **docs:** use the Claude Platform name in analytics filter docs
+* **internal:** accept changelog entry files in the changelog check
+
+## [2.5.0](https://github.com/anthropics/anthropic-cli/compare/v2.4.0...v2.5.0) (2026-11-02)
+
+### Features
+
+* **api:** add GA methods for analytics, spend limits and RBAC
+* **api:** fill RBAC and spend limit request IDs from piped output
+
+
+### Bug Fixes
+
+* **cli:** preload the explorer by terminal height, not width
+
+
+### Chores
+
+* bump go sdk to v2.5.0
+* **deps:** build with Go 1.26.10
+* **docs:** link Dreams model fields to the supported models section
+* **internal:** add a section for each repository's own review rules
+* **internal:** plainer wording in worker comments
+* **tests:** fix flaky flag tests that shared state
+
+
+### Documentation
+
+* **api:** show each field's own description for `speed`
+
+## [2.4.0](https://github.com/anthropics/anthropic-cli/compare/v2.3.0...v2.4.0) (2026-10-26)
+
+### Features
+
+* **api:** add user_profile_id to External Keys and Workspaces
+
+
+### Bug Fixes
+
+* **client:** honor ANTHROPIC_CUSTOM_HEADERS in API requests
+
+
+### Chores
+
+* bump go sdk to v2.4.0
+* **ci:** remove unused build upload steps
+* **docs:** update example user ID in Admin API examples
+
+## [2.3.0](https://github.com/anthropics/anthropic-cli/compare/v2.2.0...v2.3.0) (2026-10-23)
+
+### Features
+
+* **api:** add Claude Tag endpoints for Claude Enterprise organizations
+
+
+### Bug Fixes
+
+* **apply:** ignore top-level keys that start with `$`, such as `$schema`, in resource files and included data files; a vault file may carry only `$schema` and `$comment`
+* **cli:** escape terminal control sequences in rendered output
+
+
+### Chores
+
+* bump go sdk to v2.3.0
+* **client:** stop sending query params hardcoded in endpoint paths
+* **docs:** update descriptions of the per-user usage and cost reports
+* **internal:** check the repository by owner and public name in workflows
+* **internal:** read the Go SDK's repo name from a CI variable
+* **internal:** remove preview build upload from CI
+
+
+### Documentation
+
+* update the README and the example request
+
+## [2.2.0](https://github.com/anthropics/anthropic-cli/compare/v2.1.0...v2.2.0) (2026-10-23)
+
+### Features
+
+* **api:** add support for message threads
+* **api:** add usage and cost reports by dimension, mark older reports legacy
+
+
+### Bug Fixes
+
+* **apply:** print control characters in plan output, warnings and errors as visible escapes
+* **sessions:** show the full input of MCP and custom tool calls in the `--web` session viewer
+* **sessions:** show the full input of MCP and custom tool calls in the terminal view, including at its approval prompt
+* **sessions:** show the input fields a built-in tool's layout leaves out at the terminal view's approval prompt
+* **sessions:** in the terminal view, drop bidirectional control characters from session text, and show control and invisible characters in names and tool input as escapes such as `\x1b` or `\u200b`
+
+
+### Chores
+
+* bump go sdk to v2.2.0
+* **ci:** update the runner label for internal CI jobs
+* **docs:** fix usage and cost report examples and ending_at docs
+
+
+### Documentation
+
+* **google-cloud:** update the product name
+
+## [2.1.0](https://github.com/anthropics/anthropic-cli/compare/v2.0.0...v2.1.0) (2026-10-21)
+
+### Features
+
+* **api:** add enforcement status, actions and filter to user profiles
+
+
+### Chores
+
+* bump go sdk to v2.1.0
+
+## [2.0.0](https://github.com/anthropics/anthropic-cli/compare/v1.44.0...v2.0.0) (2026-10-21)
+
+### ⚠ BREAKING CHANGES
+
+* **api:** add support for new API version 2026-10-21
+
+### Features
+
+* **api:** add a workspace_id filter and the usage_tier scope type to list spend limits
+* **api:** add support for new API version 2026-10-21
+
+
+### Chores
+
+* bump go sdk to v2.0.0
+
+
+### Documentation
+
+* **api:** remove outdated system role note from messages description
+
+## [1.44.0](https://github.com/anthropics/anthropic-cli/compare/v1.43.0...v1.44.0) (2026-10-20)
+
+### Features
+
+* **api:** add org webhook endpoints and user profile enforcement events
+
+
+### Chores
+
+* bump go sdk to v1.84.0
+* **ci:** run the changelog check on a standard runner
+
+## [1.43.0](https://github.com/anthropics/anthropic-cli/compare/v1.42.0...v1.43.0) (2026-10-19)
+
+### Features
+
+* **api:** add workspace rate-limit updates to the Admin API
+* **api:** make User Profiles generally available
+* **auth:** the stderr note printed when `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` overrides a profile now names the variable, the profile and the fix
+
+
+### Bug Fixes
+
+* **auth:** `auth status` no longer reports a credential passed as `--api-key` or `--auth-token` as an environment override
+* **client:** treat x-amz-security-token as a sensitive header
+
+
+### Chores
+
+* bump go sdk to v1.83.0
+* **ci:** skip the changelog check on draft pull requests
+* **ci:** update publish workflow
+* **docs:** add credential expiry descriptions to the Managed Agents API reference
+* **docs:** correct plugin manifest_version and reach descriptions
+* **docs:** improve Managed Agents memory store descriptions
+* **docs:** improve Managed Agents vault and credential descriptions
+
 ## [1.42.0](https://github.com/anthropics/anthropic-cli/compare/v1.41.0...v1.42.0) (2026-10-15)
 
 ### Features

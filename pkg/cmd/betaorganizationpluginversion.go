@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -38,7 +39,7 @@ var betaOrganizationPluginsVersionsCreate = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -58,19 +59,20 @@ var betaOrganizationPluginsVersionsRetrieve = cli.Command{
 			PathParam: "plugin_id",
 		},
 		&requestflag.Flag[string]{
-			Name:      "version",
-			Usage:     "ID of the Plugin Version (prefixed `pluginver_`), or `latest` for the newest one.",
-			Required:  true,
-			PathParam: "version",
+			Name:        "version",
+			Usage:       "ID of the Plugin Version (prefixed `pluginver_`), or `latest` for the newest one.",
+			Required:    true,
+			PathParam:   "version",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:      "organization-id",
-			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404.",
+			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404. A key with no organization of its own must always pass `organization_id`.",
 			QueryPath: "organization_id",
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -97,7 +99,7 @@ var betaOrganizationPluginsVersionsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "organization-id",
-			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404.",
+			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404. A key with no organization of its own must always pass `organization_id`.",
 			QueryPath: "organization_id",
 		},
 		&requestflag.Flag[string]{
@@ -107,7 +109,7 @@ var betaOrganizationPluginsVersionsList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[int64]{
@@ -121,7 +123,7 @@ var betaOrganizationPluginsVersionsList = cli.Command{
 
 var betaOrganizationPluginsVersionsDownload = cli.Command{
 	Name:    "download",
-	Usage:   "Download one version's `.zip` archive, exactly as stored. Each download of a\nPlugin from a member's personal plugin marketplace is recorded on the Compliance\nAPI activity feed.",
+	Usage:   "Download one version's `.zip` archive, exactly as stored. Downloads of Plugins\nfrom members' personal plugin marketplaces can be recorded on the Compliance API\nactivity feed.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -131,19 +133,20 @@ var betaOrganizationPluginsVersionsDownload = cli.Command{
 			PathParam: "plugin_id",
 		},
 		&requestflag.Flag[string]{
-			Name:      "version",
-			Usage:     "ID of the Plugin Version (prefixed `pluginver_`). `latest` is not accepted here.",
-			Required:  true,
-			PathParam: "version",
+			Name:        "version",
+			Usage:       "ID of the Plugin Version (prefixed `pluginver_`). `latest` is not accepted here.",
+			Required:    true,
+			PathParam:   "version",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[string]{
 			Name:      "organization-id",
-			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404.",
+			Usage:     "For a `read:org_audit` or `read:compliance_org_data` key created for all of a parent organization's linked organizations: a child organization of that parent to read instead of the organization the key was created in, given as the organization's UUID or its `org_`-prefixed ID. A value that is neither returns a 400; an organization that is not a child of the key's parent, or where the Plugins API is not available, returns a 404. Any other key may pass only its own organization's ID here; another organization returns a 404. A key with no organization of its own must always pass `organization_id`.",
 			QueryPath: "organization_id",
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `ce-plugins-2026-09-01` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[string]{
@@ -367,7 +370,7 @@ func handleBetaOrganizationPluginsVersionsDownload(ctx context.Context, cmd *cli
 	}
 	message, err := writeBinaryResponse(response, os.Stdout, cmd.String("output"))
 	if message != "" {
-		fmt.Println(message)
+		fmt.Fprintln(termsafe.Stdout, message)
 	}
 	return err
 }

@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -25,6 +25,7 @@ var organizationWorkspacesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "data-residency",
+			Usage:    "Data residency configuration for the workspace. If omitted, defaults to `workspace_geo: \"us\"`, `allowed_inference_geos: \"unrestricted\"`, and `default_inference_geo: \"global\"`.",
 			BodyPath: "data_residency",
 		},
 		&requestflag.Flag[*string]{
@@ -34,13 +35,18 @@ var organizationWorkspacesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[*string]{
 			Name:     "external-key-id",
-			Usage:    "ID of the customer-managed encryption key (CMEK) configuration to use for this\nWorkspace. Setting this field requires CMEK to be enabled for your\norganization. When set, data stored for this Workspace is encrypted with the\nreferenced key. Create key configurations with the External Keys API. On\nClaude Platform on AWS the value is the AWS KMS key ARN, and the key must be a\nsingle-Region key in the same AWS account and Region as the Workspace. On that\nplatform the key is validated against this Workspace when it is attached, so a\nkey-policy problem is reported as an error on this request. This field is write-once:\nonce a key is attached to a Workspace it cannot be detached or replaced. To\nrotate key material, rotate the underlying key on your cloud KMS; the\n`external_key_id` stays the same.",
+			Usage:    "ID of the customer-managed encryption key (CMEK) configuration to use for this\nWorkspace. Setting this field requires CMEK to be enabled for your\norganization. When set, data stored for this Workspace is encrypted with the\nreferenced key. Create key configurations with the External Keys API. On\nClaude Platform on AWS the value for an AWS KMS key is the key's ARN, and your\norganization's own key must be a single-Region key in the same Region as the\nWorkspace. If that key is outside the Workspace's AWS account, it can be attached\nonly by updating an active Workspace. On that platform the key is validated\nagainst this Workspace when it is attached, so a key-policy problem is reported\nas an error on this request. This field is write-once: once a key is attached to\na Workspace it cannot be detached or replaced. To rotate key material, rotate\nthe underlying key on your cloud KMS; the `external_key_id` stays the same.",
 			BodyPath: "external_key_id",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "tags",
 			Usage:    "User-defined tags as string key-value pairs. Keys may not begin with `anthropic`.",
 			BodyPath: "tags",
+		},
+		&requestflag.Flag[*string]{
+			Name:     "user-profile-id",
+			Usage:    "ID of a user profile to attach to the Workspace. Every inference request through the Workspace must then name this user profile; the API rejects a request that names none or a different one. The user profile can't be replaced or removed later, and it can't be deleted until every Workspace that has it is archived.",
+			BodyPath: "user_profile_id",
 		},
 	},
 	Action:          handleOrganizationWorkspacesCreate,
@@ -54,12 +60,12 @@ var organizationWorkspacesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "data-residency.default-inference-geo",
-			Usage:      "Default inference geo applied when requests omit the parameter. Defaults to 'global' if omitted. Must be a member of `allowed_inference_geos` unless `allowed_inference_geos` is `\"unrestricted\"`.",
+			Usage:      "Default inference geo applied when requests omit the parameter. Defaults to 'global' if omitted. Must be a member of `allowed_inference_geos` unless `allowed_inference_geos` is `\"unrestricted\"`.\n\nAllowed values: \"global\", \"us\".",
 			InnerField: "default_inference_geo",
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "data-residency.workspace-geo",
-			Usage:      "Geographic region for workspace data storage. Immutable after creation. Defaults to 'us' if omitted.",
+			Usage:      "Geographic region for workspace data storage. Immutable after creation. Defaults to 'us' if omitted.\n\nAllowed values: \"us\".",
 			InnerField: "workspace_geo",
 		},
 	},
@@ -93,6 +99,7 @@ var organizationWorkspacesUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "data-residency",
+			Usage:    "Data residency configuration for the workspace.",
 			BodyPath: "data_residency",
 		},
 		&requestflag.Flag[string]{
@@ -102,7 +109,7 @@ var organizationWorkspacesUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:     "external-key-id",
-			Usage:    "ID of the customer-managed encryption key (CMEK) configuration to use for this\nWorkspace. Setting this field requires CMEK to be enabled for your\norganization. When set, data stored for this Workspace is encrypted with the\nreferenced key. Create key configurations with the External Keys API. On\nClaude Platform on AWS the value is the AWS KMS key ARN, and the key must be a\nsingle-Region key in the same AWS account and Region as the Workspace. On that\nplatform the key is validated against this Workspace when it is attached, so a\nkey-policy problem is reported as an error on this request. This field is write-once:\nonce a key is attached to a Workspace it cannot be detached or replaced. To\nrotate key material, rotate the underlying key on your cloud KMS; the\n`external_key_id` stays the same.",
+			Usage:    "ID of the customer-managed encryption key (CMEK) configuration to use for this\nWorkspace. Setting this field requires CMEK to be enabled for your\norganization. When set, data stored for this Workspace is encrypted with the\nreferenced key. Create key configurations with the External Keys API. On\nClaude Platform on AWS the value for an AWS KMS key is the key's ARN, and your\norganization's own key must be a single-Region key in the same Region as the\nWorkspace. If that key is outside the Workspace's AWS account, it can be attached\nonly by updating an active Workspace. On that platform the key is validated\nagainst this Workspace when it is attached, so a key-policy problem is reported\nas an error on this request. This field is write-once: once a key is attached to\na Workspace it cannot be detached or replaced. To rotate key material, rotate\nthe underlying key on your cloud KMS; the `external_key_id` stays the same.",
 			BodyPath: "external_key_id",
 		},
 		&requestflag.Flag[string]{
@@ -114,6 +121,11 @@ var organizationWorkspacesUpdate = requestflag.WithInnerFlags(cli.Command{
 			Name:     "tags",
 			Usage:    "User-defined tags as string key-value pairs. Keys may not begin with `anthropic`.",
 			BodyPath: "tags",
+		},
+		&requestflag.Flag[string]{
+			Name:     "user-profile-id",
+			Usage:    "ID of a user profile to attach to the Workspace. Every inference request through the Workspace must then name this user profile; the API rejects a request that names none or a different one. Once set, it can't be replaced or removed (sending the same ID again changes nothing), and the user profile can't be deleted until every Workspace that has it is archived. It can't be set on a Workspace whose External Key isn't bound to this user profile. The default Workspace can't have a user profile.",
+			BodyPath: "user_profile_id",
 		},
 	},
 	Action:          handleOrganizationWorkspacesUpdate,
@@ -127,7 +139,7 @@ var organizationWorkspacesUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "data-residency.default-inference-geo",
-			Usage:      "Default inference geo applied when requests omit the parameter. Must be a member of `allowed_inference_geos` unless `allowed_inference_geos` is `\"unrestricted\"`.",
+			Usage:      "Default inference geo applied when requests omit the parameter. Must be a member of `allowed_inference_geos` unless `allowed_inference_geos` is `\"unrestricted\"`.\n\nAllowed values: \"global\", \"us\".",
 			InnerField: "default_inference_geo",
 		},
 	},
@@ -148,6 +160,11 @@ var organizationWorkspacesList = cli.Command{
 			Usage:     "ID of the object to use as a cursor for pagination. When provided, returns the page of results immediately before this object.",
 			QueryPath: "before_id",
 		},
+		&requestflag.Flag[[]string]{
+			Name:      "id",
+			Usage:     "Only the Workspaces with these IDs, at most 100. `include_archived` and `include_default` still apply, and IDs of Workspaces the caller can't list are left out.",
+			QueryPath: "ids",
+		},
 		&requestflag.Flag[bool]{
 			Name:      "include-archived",
 			Usage:     "Whether to include Workspaces that have been archived in the response",
@@ -165,6 +182,11 @@ var organizationWorkspacesList = cli.Command{
 			Usage:     "Number of items to return per page.\n\nDefaults to `20`. Ranges from `1` to `1000`.",
 			Default:   20,
 			QueryPath: "limit",
+		},
+		&requestflag.Flag[[]string]{
+			Name:      "user-profile-id",
+			Usage:     "Only the Workspaces with one of these user profiles (`uprof_...`) attached. At most 10 IDs. `before_id` isn't accepted with this filter; page forward with `after_id`.",
+			QueryPath: "user_profile_ids",
 		},
 		&requestflag.Flag[int64]{
 			Name:  "max-items",

@@ -4,34 +4,34 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
 var betaOrganizationAnalyticsUsageReportList = cli.Command{
 	Name:    "list",
-	Usage:   "Get token usage over time across a date range.",
+	Usage:   "[Legacy] Get token usage over time across a date range.",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[any]{
 			Name:      "starting-at",
-			Usage:     "Start of range, inclusive. RFC 3339 tz-aware. Must be within the last 365 days and no earlier than 2026-01-01T00:00:00Z.",
+			Usage:     "Start of range, inclusive. RFC 3339 tz-aware. Must be no earlier than 2026-01-01T00:00:00Z and, on the first page, on a UTC day no more than 456 days before the current UTC day.",
 			Required:  true,
 			QueryPath: "starting_at",
 		},
 		&requestflag.Flag[string]{
 			Name:      "bucket-width",
-			Usage:     "Time bucket granularity.",
+			Usage:     "Time bucket granularity.\n\nAllowed values: \"1d\", \"1h\", \"1m\".",
 			Default:   "1d",
 			QueryPath: "bucket_width",
 		},
 		&requestflag.Flag[[]string]{
 			Name:      "claude-tag-category",
-			Usage:     "Filter to Claude Tag (Claude in Slack) usage in specific spend categories. Usage with no category never matches. `dm` usage is reported under the user's product rather than `claude-tag`, so combining this filter with `products[]=claude-tag` excludes it. Use `group_by[]=claude_tag_category` to break out per-category values.",
+			Usage:     "Filter to Claude Tag (Claude in Slack) usage in specific spend categories. Usage with no category never matches. Use `group_by[]=claude_tag_category` to break out per-category values.",
 			QueryPath: "claude_tag_categories",
 		},
 		&requestflag.Flag[[]string]{
@@ -46,7 +46,7 @@ var betaOrganizationAnalyticsUsageReportList = cli.Command{
 		},
 		&requestflag.Flag[any]{
 			Name:      "ending-at",
-			Usage:     "End of range, exclusive. When omitted, defaults to the earlier of now and `starting_at` + 31 days. The range may span at most 31 days.",
+			Usage:     "End of range, exclusive. When omitted, defaults to the earlier of now and `starting_at` + 31 days. The range may span at most 31 days. A `starting_at` or `ending_at` in the last second of a minute, such as 23:59:59, counts as the start of the next minute.",
 			QueryPath: "ending_at",
 		},
 		&requestflag.Flag[[]string]{

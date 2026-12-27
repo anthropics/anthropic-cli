@@ -3,15 +3,15 @@ package cmd
 import (
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/mocktest"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
+	"github.com/anthropics/anthropic-cli/v2/internal/mocktest"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
 )
 
 func TestMessagesCreate(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"messages", "create",
 			"--max-items", "10",
 			"--max-tokens", "1024",
@@ -28,12 +28,9 @@ func TestMessagesCreate(t *testing.T) {
 			"--stop-sequence", "string",
 			"--stream=false",
 			"--system", "[{text: Today's date is 2024-06-01., type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
-			"--temperature", "1",
 			"--thinking", "{type: adaptive, display: summarized}",
 			"--tool-choice", "{type: auto, disable_parallel_tool_use: true}",
-			"--tool", "{input_schema: {type: object, properties: {location: bar, unit: bar}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
-			"--top-k", "5",
-			"--top-p", "0.7",
+			"--tool", "{input_schema: {type: object, properties: {location: {description: 'The city and state, e.g. San Francisco, CA', type: string}, unit: {description: 'Unit for the output - one of (celsius, fahrenheit)', type: string}}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
 			"--user-profile-id", "anthropic-user-profile-id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
@@ -46,12 +43,10 @@ func TestMessagesCreate(t *testing.T) {
 		// Alternative argument passing style using inner flags
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"messages", "create",
 			"--max-items", "10",
 			"--max-tokens", "1024",
-			"--message.content", "[{text: x, type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
-			"--message.role", "user",
+			"--message", "{content: [{text: x, type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}], role: user}",
 			"--model", "claude-opus-5-5",
 			"--cache-control.type", "ephemeral",
 			"--cache-control.ttl", "5m",
@@ -66,12 +61,9 @@ func TestMessagesCreate(t *testing.T) {
 			"--stop-sequence", "string",
 			"--stream=false",
 			"--system", "[{text: Today's date is 2024-06-01., type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
-			"--temperature", "1",
 			"--thinking", "{type: adaptive, display: summarized}",
 			"--tool-choice", "{type: auto, disable_parallel_tool_use: true}",
-			"--tool", "{input_schema: {type: object, properties: {location: bar, unit: bar}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
-			"--top-k", "5",
-			"--top-p", "0.7",
+			"--tool", "{input_schema: {type: object, properties: {location: {description: 'The city and state, e.g. San Francisco, CA', type: string}, unit: {description: 'Unit for the output - one of (celsius, fahrenheit)', type: string}}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
 			"--user-profile-id", "anthropic-user-profile-id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
@@ -135,7 +127,6 @@ func TestMessagesCreate(t *testing.T) {
 			"        end_char_index: 0\n" +
 			"        start_char_index: 0\n" +
 			"        type: char_location\n" +
-			"temperature: 1\n" +
 			"thinking:\n" +
 			"  type: adaptive\n" +
 			"  display: summarized\n" +
@@ -146,8 +137,12 @@ func TestMessagesCreate(t *testing.T) {
 			"  - input_schema:\n" +
 			"      type: object\n" +
 			"      properties:\n" +
-			"        location: bar\n" +
-			"        unit: bar\n" +
+			"        location:\n" +
+			"          description: The city and state, e.g. San Francisco, CA\n" +
+			"          type: string\n" +
+			"        unit:\n" +
+			"          description: Unit for the output - one of (celsius, fahrenheit)\n" +
+			"          type: string\n" +
 			"      required:\n" +
 			"        - location\n" +
 			"    name: name\n" +
@@ -162,12 +157,9 @@ func TestMessagesCreate(t *testing.T) {
 			"    input_examples:\n" +
 			"      - foo: bar\n" +
 			"    strict: true\n" +
-			"    type: custom\n" +
-			"top_k: 5\n" +
-			"top_p: 0.7\n")
+			"    type: custom\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
 			"messages", "create",
 			"--max-items", "10",
 			"--user-profile-id", "anthropic-user-profile-id",
@@ -177,10 +169,10 @@ func TestMessagesCreate(t *testing.T) {
 }
 
 func TestMessagesCountTokens(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"messages", "count-tokens",
 			"--message", "{content: [{text: x, type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}], role: user}",
 			"--model", "claude-opus-5-5",
@@ -190,7 +182,7 @@ func TestMessagesCountTokens(t *testing.T) {
 			"--system", "[{text: Today's date is 2024-06-01., type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
 			"--thinking", "{type: adaptive, display: summarized}",
 			"--tool-choice", "{type: auto, disable_parallel_tool_use: true}",
-			"--tool", "{input_schema: {type: object, properties: {location: bar, unit: bar}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
+			"--tool", "{input_schema: {type: object, properties: {location: {description: 'The city and state, e.g. San Francisco, CA', type: string}, unit: {description: 'Unit for the output - one of (celsius, fahrenheit)', type: string}}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
 			"--user-profile-id", "anthropic-user-profile-id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
@@ -203,10 +195,8 @@ func TestMessagesCountTokens(t *testing.T) {
 		// Alternative argument passing style using inner flags
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
 			"messages", "count-tokens",
-			"--message.content", "[{text: x, type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
-			"--message.role", "user",
+			"--message", "{content: [{text: x, type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}], role: user}",
 			"--model", "claude-opus-5-5",
 			"--cache-control.type", "ephemeral",
 			"--cache-control.ttl", "5m",
@@ -216,7 +206,7 @@ func TestMessagesCountTokens(t *testing.T) {
 			"--system", "[{text: Today's date is 2024-06-01., type: text, cache_control: {type: ephemeral, ttl: 5m}, citations: [{cited_text: The grass is green. The sky is blue., document_index: 0, document_title: x, end_char_index: 0, start_char_index: 0, type: char_location}]}]",
 			"--thinking", "{type: adaptive, display: summarized}",
 			"--tool-choice", "{type: auto, disable_parallel_tool_use: true}",
-			"--tool", "{input_schema: {type: object, properties: {location: bar, unit: bar}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
+			"--tool", "{input_schema: {type: object, properties: {location: {description: 'The city and state, e.g. San Francisco, CA', type: string}, unit: {description: 'Unit for the output - one of (celsius, fahrenheit)', type: string}}, required: [location]}, name: name, allowed_callers: [direct], cache_control: {type: ephemeral, ttl: 5m}, defer_loading: true, description: Get the current weather in a given location, eager_input_streaming: true, input_examples: [{foo: bar}], strict: true, type: custom}",
 			"--user-profile-id", "anthropic-user-profile-id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
@@ -274,8 +264,12 @@ func TestMessagesCountTokens(t *testing.T) {
 			"  - input_schema:\n" +
 			"      type: object\n" +
 			"      properties:\n" +
-			"        location: bar\n" +
-			"        unit: bar\n" +
+			"        location:\n" +
+			"          description: The city and state, e.g. San Francisco, CA\n" +
+			"          type: string\n" +
+			"        unit:\n" +
+			"          description: Unit for the output - one of (celsius, fahrenheit)\n" +
+			"          type: string\n" +
 			"      required:\n" +
 			"        - location\n" +
 			"    name: name\n" +
@@ -293,7 +287,6 @@ func TestMessagesCountTokens(t *testing.T) {
 			"    type: custom\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
 			"messages", "count-tokens",
 			"--user-profile-id", "anthropic-user-profile-id",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",

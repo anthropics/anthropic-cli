@@ -9,13 +9,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 
-	"github.com/anthropics/anthropic-cli/internal/declarative/core"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
 
 // sdkClient implements core.Client on top of the Anthropic Go SDK.
@@ -334,7 +333,7 @@ func readSkillFiles(bundle *skillBundle) ([]io.Reader, error) {
 	}
 	files := make([]io.Reader, 0, len(bundle.Files))
 	for _, f := range bundle.Files {
-		data, err := os.ReadFile(f.AbsPath)
+		data, err := f.Read()
 		if err != nil {
 			return nil, err
 		}

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/declarative/acctest"
-	"github.com/anthropics/anthropic-cli/internal/declarative/core"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/acctest"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -201,7 +201,7 @@ func TestAccOutOfBandAgentEditBlocksTheApply(t *testing.T) {
 			Check: func(t *testing.T, fx *acctest.Fixture) {
 				c := fx.Change(t, "./agents/code-verifier.md")
 				assert.True(t, c.Drift)
-				assert.Contains(t, c.Reasons[0], "server has version")
+				assert.Contains(t, c.Reasons[0], "its version moved from")
 			},
 		},
 		{

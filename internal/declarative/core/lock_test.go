@@ -18,6 +18,9 @@ func TestLockfileRoundTrips(t *testing.T) {
 	lf.Resources["./gadgets/a.md"] = &LockEntry{
 		Kind: "gadget", ID: "gdgt_01", Version: "4", Hash: "aaaa", RemoteHash: "bbbb",
 	}
+	lf.Resources["./widgets/w.yml"] = &LockEntry{
+		Kind: "widget", ID: "wdgt_02", Hash: "dddd", RemoteHash: "eeee", Stamp: "2026-01-01T00:00:00Z",
+	}
 	lf.Resources["https://github.com/o/r/tree/main/s"] = &LockEntry{
 		Kind: "widget", ID: "wdgt_01", Version: "1759178010641129", Hash: "cccc",
 		Revision: "0123456789abcdef0123456789abcdef01234567", Subpath: "s",
@@ -128,18 +131,4 @@ func TestFindLockfileWalksUpButStopsAtTheRepoRoot(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, lf.Existed())
 	assert.Equal(t, inner, lf.Path)
-}
-
-func TestSaveIsAtomic(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, testLockfileName)
-	lf := newLockfile(path)
-	lf.Resources["./a.md"] = &LockEntry{Kind: "gadget", ID: "gdgt_01", Hash: "h"}
-	require.NoError(t, lf.Save())
-
-	// No temp files left behind.
-	entries, err := os.ReadDir(dir)
-	require.NoError(t, err)
-	require.Len(t, entries, 1)
-	assert.Equal(t, testLockfileName, entries[0].Name())
 }

@@ -20,9 +20,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/v2"
 
-	"github.com/anthropics/anthropic-cli/internal/sessions/live"
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
+	"github.com/anthropics/anthropic-cli/v2/internal/sessions/live"
 )
 
 //go:embed viewer/viewer.html.gz
@@ -44,10 +45,11 @@ var _ Session = (*live.Threads)(nil)
 // Options configures Serve.
 type Options struct {
 	// ConsoleURL is the session's page in the web Console, for the header link.
+	// Empty leaves the link out.
 	ConsoleURL string
-	// OpenURL is called with the page's address once the server is listening;
-	// nil just prints it via Logf.
-	OpenURL func(string) error
+	// Open is called once the server is listening, with the path of a local
+	// page that leads to the viewer; nil just prints the viewer's URL via Logf.
+	Open func(path string) error
 	// Logf reports the viewer URL and browser-open failures to the user; required.
 	Logf func(format string, args ...any)
 }
@@ -66,12 +68,11 @@ func Serve(ctx context.Context, session Session, opts Options) error {
 	go srv.hub.run()
 
 	// The URL carries a one-time boot code, not the session token: it lands
-	// in the browser opener's argv and in shell/browser history, so it must
-	// be worthless once used.
+	// in shell/browser history, so it must be worthless once used.
 	url := fmt.Sprintf("http://%s/?boot=%s", listener.Addr(), srv.newBootCode())
 	opts.Logf("Session viewer: %s", url)
-	if opts.OpenURL != nil {
-		if err := opts.OpenURL(url); err != nil {
+	if opts.Open != nil {
+		if err := srv.openFromFile(url, opts.Open); err != nil {
 			opts.Logf("could not open a browser (%v); open the URL above", err)
 		}
 	}
@@ -87,6 +88,37 @@ func Serve(ctx context.Context, session Session, opts Options) error {
 		return err
 	}
 	return nil
+}
+
+const redirectPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Session viewer</title><meta http-equiv="refresh" content="0;url=%s"></head></html>`
+
+// openFromFile opens url by way of a file that only this user can read: other
+// local users can read the opener's arguments, and could spend the code first.
+func (srv *server) openFromFile(url string, open func(path string) error) error {
+	dir, err := securefs.CreateTempRoot()
+	if err != nil {
+		return err
+	}
+	srv.redirectDir = dir
+	const name = "ant-session-viewer.html"
+	err = dir.Write(name, securefs.Bytes(fmt.Appendf(nil, redirectPage, url)), securefs.RefuseExisting)
+	var path securefs.SubprocessPath
+	if err == nil {
+		path, err = dir.PathForSubprocess(name)
+	}
+	if err == nil {
+		err = open(path.Value())
+	}
+	if err != nil {
+		srv.removeRedirectFile()
+	}
+	return err
+}
+
+func (srv *server) removeRedirectFile() {
+	if srv.redirectDir != nil {
+		_ = srv.redirectDir.Destroy()
+	}
 }
 
 // loadViewer inflates the embedded viewer page.

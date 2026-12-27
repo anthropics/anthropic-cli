@@ -9,6 +9,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/anthropics/anthropic-cli/v2/internal/termbackground"
+	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
+
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/table"
@@ -104,7 +107,7 @@ var (
 type JSONView interface {
 	GetPath() string
 	GetData() gjson.Result
-	Update(tea.Msg, bool) tea.Cmd
+	Update(tea.Msg) tea.Cmd
 	View() string
 	Resize(width, height int)
 }
@@ -125,7 +128,7 @@ func (tv *TableView) GetPath() string       { return tv.path }
 func (tv *TableView) GetData() gjson.Result { return tv.data }
 func (tv *TableView) View() string          { return tv.table.View() }
 
-func (tv *TableView) Update(msg tea.Msg, raw bool) tea.Cmd {
+func (tv *TableView) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	tv.table, cmd = tv.table.Update(msg)
 
@@ -137,68 +140,58 @@ func (tv *TableView) Update(msg tea.Msg, raw bool) tea.Cmd {
 		// Load more when we're at the last row
 		if cursor == totalRows-1 {
 			tv.isLoading = true
-			return tv.loadMoreData(raw)
+			return tv.loadMoreData()
 		}
 	}
 
 	return cmd
 }
 
-func (tv *TableView) loadMoreData(raw bool) tea.Cmd {
-	return func() tea.Msg {
-		if tv.iterator == nil {
-			return nil
-		}
+type itemLoadedMsg struct {
+	view *TableView
+	item gjson.Result
+}
 
+func (tv *TableView) loadMoreData() tea.Cmd {
+	return func() tea.Msg {
 		if !tv.iterator.Next() {
-			tv.isLoading = false
 			return tv.iterator.Err()
 		}
 
-		obj := tv.iterator.Current()
-		var result gjson.Result
-		if jsonBytes, err := json.Marshal(obj); err != nil {
+		jsonBytes, err := marshalItem(tv.iterator.Current())
+		if err != nil {
 			return err
-		} else {
-			result = gjson.ParseBytes(jsonBytes)
 		}
-
-		if !result.Exists() {
-			tv.isLoading = false
-			return nil
-		}
-
-		// Add the new item to our data
-		tv.rowData = append(tv.rowData, result)
-
-		// Add new row to the table
-		newRow := table.Row{formatValue(result, raw)}
-
-		// For array of objects, we need to format according to columns
-		if len(tv.columns) > 1 && result.IsObject() {
-			newRow = make(table.Row, len(tv.columns))
-			for i, col := range tv.columns {
-				newRow[i] = formatValue(result.Get(col.Title), raw)
-			}
-		}
-
-		rows := tv.table.Rows()
-		rows = append(rows, newRow)
-		tv.table.SetRows(rows)
-
-		// Resize columns to accommodate the new data
-		tv.Resize(tv.width, tv.height)
-
-		tv.isLoading = false
-		return nil
+		return itemLoadedMsg{view: tv, item: gjson.ParseBytes(jsonBytes)}
 	}
+}
+
+func (tv *TableView) addItem(item gjson.Result, raw bool) {
+	tv.isLoading = false
+	if !item.Exists() {
+		return
+	}
+
+	tv.rowData = append(tv.rowData, item)
+	tv.table.SetRows(append(tv.table.Rows(), tv.itemRow(item, raw)))
+
+	// Resize columns to accommodate the new data
+	tv.Resize(tv.width, tv.height)
+}
+
+func (tv *TableView) itemRow(item gjson.Result, raw bool) table.Row {
+	// For array of objects, we need to format according to columns
+	if len(tv.columns) > 1 && item.IsObject() {
+		return objectRow(item, tv.columns, raw)
+	}
+	return table.Row{formatValue(item, raw)}
 }
 
 func (tv *TableView) Resize(width, height int) {
 	tv.width = width
 	tv.height = height
 	tv.updateColumnWidths(width)
-	tv.table.SetHeight(min(height-heightOffset, tableMinHeight+len(tv.table.Rows())))
+	tv.table.SetHeight(max(tableMinHeight, min(height-heightOffset, tableMinHeight+len(tv.table.Rows()))))
 }
 
 func (tv *TableView) updateColumnWidths(width int) {
@@ -265,22 +258,21 @@ func (tv *TextView) GetPath() string       { return tv.path }
 func (tv *TextView) GetData() gjson.Result { return tv.data }
 func (tv *TextView) View() string          { return tv.viewport.View() }
 
-func (tv *TextView) Update(msg tea.Msg, raw bool) tea.Cmd {
+func (tv *TextView) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	tv.viewport, cmd = tv.viewport.Update(msg)
 	return cmd
 }
 
 func (tv *TextView) Resize(width, height int) {
-	h := height - heightOffset
+	h := max(0, height-heightOffset)
 	if !tv.ready {
 		tv.viewport = viewport.New(width, h)
-		tv.viewport.SetContent(wordwrap.String(tv.data.String(), width))
 		tv.ready = true
-		return
 	}
 	tv.viewport.Width = width
 	tv.viewport.Height = h
+	tv.viewport.SetContent(wordwrap.String(tv.data.String(), width))
 }
 
 type JSONViewer struct {
@@ -293,7 +285,7 @@ type JSONViewer struct {
 	help    help.Model
 }
 
-// ExploreJSON explores a single JSON value known ahead of time
+// ExploreJSON explores a single JSON value known ahead of time. Callers make it safe to print with termsafe.JSON.
 func ExploreJSON(title string, json gjson.Result) error {
 	view, err := newView("", json, false)
 	if err != nil {
@@ -302,9 +294,10 @@ func ExploreJSON(title string, json gjson.Result) error {
 
 	viewer := &JSONViewer{stack: []JSONView{view}, root: title, rawMode: false, help: help.New()}
 
+	termbackground.Detect()
 	_, err = tea.NewProgram(viewer).Run()
 	if viewer.message != "" {
-		_, msgErr := fmt.Println("\n" + viewer.message)
+		_, msgErr := fmt.Fprintln(termsafe.Stdout, "\n"+viewer.message)
 		err = errors.Join(err, msgErr)
 	}
 	return err
@@ -314,12 +307,13 @@ type hasRawJSON interface {
 	RawJSON() string
 }
 
-// ExploreJSONStream explores JSON data loaded incrementally via an iterator
+// ExploreJSONStream explores JSON data loaded incrementally via an iterator. Its items must marshal to JSON that is
+// safe to print.
 func ExploreJSONStream[T any](title string, it Iterator[T]) error {
 	anyIt := genericToAnyIterator(it)
 
 	preloadCount := 20
-	if termHeight, _, err := term.GetSize(os.Stdout.Fd()); err == nil {
+	if _, termHeight, err := term.GetSize(os.Stdout.Fd()); err == nil && termHeight > 0 {
 		preloadCount = termHeight
 	}
 
@@ -349,9 +343,10 @@ func ExploreJSONStream[T any](title string, it Iterator[T]) error {
 	}
 
 	viewer := &JSONViewer{stack: []JSONView{view}, root: title, rawMode: false, help: help.New()}
+	termbackground.Detect()
 	_, err = tea.NewProgram(viewer).Run()
 	if viewer.message != "" {
-		_, msgErr := fmt.Println("\n" + viewer.message)
+		_, msgErr := fmt.Fprintln(termsafe.Stdout, "\n"+viewer.message)
 		err = errors.Join(err, msgErr)
 	}
 	return err
@@ -365,19 +360,22 @@ func marshalItemsToJSONArray(items []any) ([]byte, error) {
 		if i > 0 {
 			buf.WriteByte(',')
 		}
-		if hasRaw, ok := item.(hasRawJSON); ok {
-			buf.WriteString(hasRaw.RawJSON())
-		} else {
-			jsonData, err := json.Marshal(item)
-			if err != nil {
-				return nil, err
-			}
-			buf.Write(jsonData)
+		jsonData, err := marshalItem(item)
+		if err != nil {
+			return nil, err
 		}
+		buf.Write(jsonData)
 	}
 
 	buf.WriteByte(']')
 	return buf.Bytes(), nil
+}
+
+func marshalItem(item any) ([]byte, error) {
+	if hasRaw, ok := item.(hasRawJSON); ok {
+		return []byte(hasRaw.RawJSON()), nil
+	}
+	return json.Marshal(item)
 }
 
 func (v *JSONViewer) current() JSONView { return v.stack[len(v.stack)-1] }
@@ -393,6 +391,9 @@ func (v *JSONViewer) resize(width, height int) {
 
 func (v *JSONViewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case itemLoadedMsg:
+		msg.view.addItem(msg.item, v.rawMode)
+		return v, nil
 	case tea.WindowSizeMsg:
 		v.resize(msg.Width-borderPadding, msg.Height)
 		return v, nil
@@ -412,13 +413,17 @@ func (v *JSONViewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	return v, v.current().Update(msg, v.rawMode)
+	return v, v.current().Update(msg)
 }
 
 func (v *JSONViewer) getSelectedContent() string {
 	tableView, ok := v.current().(*TableView)
 	if !ok {
 		return v.current().GetData().Raw
+	}
+
+	if len(tableView.rowData) < 1 {
+		return ""
 	}
 
 	selected := tableView.rowData[tableView.table.Cursor()]
@@ -493,17 +498,21 @@ func (v *JSONViewer) navigateBack() (tea.Model, tea.Cmd) {
 func (v *JSONViewer) toggleRaw() (tea.Model, tea.Cmd) {
 	v.rawMode = !v.rawMode
 
-	for i, view := range v.stack {
-		viewWithRaw, err := newView(view.GetPath(), view.GetData(), v.rawMode)
+	for _, view := range v.stack {
+		tv, ok := view.(*TableView)
+		if !ok {
+			continue
+		}
+		viewWithRaw, err := newTableView(tv.path, tv.data, v.rawMode)
 		if err != nil {
 			return v, tea.Printf("Error: %s", err)
 		}
-		if newTV, ok := viewWithRaw.(*TableView); ok {
-			if tv, ok := view.(*TableView); ok && tv.iterator != nil {
-				newTV.iterator = tv.iterator
-			}
+		rows := viewWithRaw.table.Rows()
+		// tv.data doesn't have the items that addItem added.
+		for _, item := range tv.rowData[len(rows):] {
+			rows = append(rows, tv.itemRow(item, v.rawMode))
 		}
-		v.stack[i] = viewWithRaw
+		tv.table.SetRows(rows)
 	}
 
 	v.resize(v.width, v.height)
@@ -615,11 +624,7 @@ func newArrayOfObjectsTableView(path string, data gjson.Result, array []gjson.Re
 	rowData := make([]gjson.Result, 0, len(array))
 
 	for _, item := range array {
-		row := make(table.Row, len(columns))
-		for i, col := range columns {
-			row[i] = formatValue(item.Get(col.Title), raw)
-		}
-		rows = append(rows, row)
+		rows = append(rows, objectRow(item, columns, raw))
 		rowData = append(rowData, item)
 	}
 
@@ -633,19 +638,27 @@ func newArrayOfObjectsTableView(path string, data gjson.Result, array []gjson.Re
 	}
 }
 
+// objectRow looks its cells up by exact key, because a key can hold characters that are special in a gjson path.
+func objectRow(item gjson.Result, columns []table.Column, raw bool) table.Row {
+	fields := item.Map()
+	row := make(table.Row, len(columns))
+	for i, col := range columns {
+		row[i] = formatValue(fields[col.Title], raw)
+	}
+	return row
+}
+
 func newObjectTableView(path string, data gjson.Result, raw bool) *TableView {
 	columns := []table.Column{{Title: "Object"}, {}}
 
-	keys := data.Get("@keys").Array()
-	rows := make([]table.Row, 0, len(keys))
-	rowData := make([]gjson.Result, 0, len(keys))
+	var rows []table.Row
+	var rowData []gjson.Result
 
-	for _, key := range keys {
-		value := data.Get(key.Str)
-		title := key.Str
-		rows = append(rows, table.Row{title, formatValue(value, raw)})
+	data.ForEach(func(key, value gjson.Result) bool {
+		rows = append(rows, table.Row{formatValue(key, false), formatValue(value, raw)})
 		rowData = append(rowData, value)
-	}
+		return true
+	})
 
 	// Adjust column widths based on content
 	for _, row := range rows {
@@ -689,7 +702,12 @@ func createTable(columns []table.Column, rows []table.Row, bgColor lipgloss.Colo
 	return t
 }
 
+// formatValue returns the text of a table cell, which has to stay on one line.
 func formatValue(value gjson.Result, raw bool) string {
+	return termsafe.Escape(cellText(value, raw))
+}
+
+func cellText(value gjson.Result, raw bool) string {
 	if raw {
 		return value.Get("@ugly").Raw
 	}
@@ -707,13 +725,11 @@ func formatValue(value gjson.Result, raw bool) string {
 }
 
 func formatObject(value gjson.Result) string {
-	keys := value.Get("@keys").Array()
-	keyStrs := make([]string, len(keys))
-
-	for i, key := range keys {
-		val := value.Get(key.Str)
-		keyStrs[i] = formatObjectKey(key.Str, val)
-	}
+	var keyStrs []string
+	value.ForEach(func(key, val gjson.Result) bool {
+		keyStrs = append(keyStrs, formatObjectKey(key.Str, val))
+		return true
+	})
 
 	return "{" + strings.Join(keyStrs, ", ") + "}"
 }

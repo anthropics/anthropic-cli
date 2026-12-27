@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 // sendTimeout bounds one POST of an event, on top of the caller's ctx.
@@ -16,15 +16,16 @@ const sendTimeout = 30 * time.Second
 // the goroutine that drains Updates().
 func (c *Conn) SendMessage(ctx context.Context, text string) error {
 	ev := anthropic.BetaManagedAgentsEventParamsOfUserMessage([]anthropic.BetaManagedAgentsUserMessageEventParamsContentUnion{{
-		OfText: &anthropic.BetaManagedAgentsTextBlockParam{Type: anthropic.BetaManagedAgentsTextBlockTypeText, Text: text},
+		OfText: &anthropic.BetaManagedAgentsTextBlockParam{Text: text},
 	}})
-	ev.OfUserMessage.Type = anthropic.BetaManagedAgentsUserMessageEventParamsTypeUserMessage
 	return c.send(ctx, ev)
 }
 
 // Interrupt posts a user.interrupt, asking the agent to stop its current turn.
 func (c *Conn) Interrupt(ctx context.Context) error {
-	return c.send(ctx, anthropic.BetaManagedAgentsEventParamsOfUserInterrupt(anthropic.BetaManagedAgentsUserInterruptEventParamsTypeUserInterrupt))
+	return c.send(ctx, anthropic.BetaManagedAgentsEventParamsUnion{
+		OfUserInterrupt: &anthropic.BetaManagedAgentsUserInterruptEventParams{},
+	})
 }
 
 // Confirm answers a pending tool call. denyMessage is only sent with a
@@ -36,7 +37,7 @@ func (c *Conn) Confirm(ctx context.Context, toolUseID string, allow bool, denyMe
 	if !allow {
 		result = anthropic.BetaManagedAgentsUserToolConfirmationEventParamsResultDeny
 	}
-	ev := anthropic.BetaManagedAgentsEventParamsOfUserToolConfirmation(result, toolUseID, anthropic.BetaManagedAgentsUserToolConfirmationEventParamsTypeUserToolConfirmation)
+	ev := anthropic.BetaManagedAgentsEventParamsOfUserToolConfirmation(result, toolUseID)
 	if !allow && denyMessage != "" {
 		ev.OfUserToolConfirmation.DenyMessage = anthropic.String(denyMessage)
 	}
@@ -66,26 +67,16 @@ func (c *Conn) send(ctx context.Context, ev anthropic.BetaManagedAgentsEventPara
 	return err
 }
 
-// post returns the server's echo of the accepted event: id assigned, not yet
-// processed.
-func (c *Conn) post(ctx context.Context, ev anthropic.BetaManagedAgentsEventParamsUnion) ([]anthropic.BetaManagedAgentsSendSessionEventsDataUnion, error) {
+func (c *Conn) post(ctx context.Context, ev anthropic.BetaManagedAgentsEventParamsUnion) ([]Event, error) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	res, err := c.client.Beta.Sessions.Events.Send(ctx, c.sessionID, anthropic.BetaSessionEventSendParams{
-		Events: []anthropic.BetaManagedAgentsEventParamsUnion{ev},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return res.Data, nil
+	return c.api.send(ctx, anthropic.BetaSessionEventSendParams{Events: []anthropic.BetaManagedAgentsEventParamsUnion{ev}})
 }
 
-// ingestEchoes takes the echo union, the event union under a different Go type.
-func (c *Conn) ingestEchoes(echoes []anthropic.BetaManagedAgentsSendSessionEventsDataUnion) {
+func (c *Conn) ingestEchoes(echoes []Event) {
 	for _, echo := range echoes {
-		var ev Event
-		if json.Unmarshal([]byte(echo.RawJSON()), &ev) == nil && ev.ID != "" {
-			c.ingest(ev)
+		if echo.ID != "" {
+			c.ingest(echo)
 		}
 	}
 }

@@ -3,12 +3,9 @@ version: 2
 
 before:
   hooks:
-    - mkdir -p completions
-    - sh -c "go run ./cmd/ant/main.go @completion bash > completions/ant.bash"
-    - sh -c "go run ./cmd/ant/main.go @completion zsh > completions/ant.zsh"
-    - sh -c "go run ./cmd/ant/main.go @completion fish > completions/ant.fish"
-    - sh -c "go run ./cmd/ant/main.go @manpages -o man"
+    - bash ./scripts/build-docs
 
+# The tags let the linker drop unused methods, which scripts/lint checks.
 builds:
   - id: macos
     goos: [darwin]
@@ -17,7 +14,8 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
   - id: linux
     goos: [linux]
@@ -28,7 +26,8 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
   # CI builds only the macos/linux/windows ids; the *-extra ids are release-only.
   - id: linux-extra
@@ -40,7 +39,8 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
   - id: windows
     goos: [windows]
@@ -49,7 +49,8 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
   - id: windows-extra
     goos: [windows]
@@ -58,13 +59,15 @@ builds:
     main: ./cmd/ant/main.go
     mod_timestamp: '{{ .CommitTimestamp }}'
     ldflags:
-      - '-s -w -X main.version={{.Version}} -X main.commit={{.Commit}}'
+      - '-s -w'
+    tags: [urfave_cli_no_template, grpcnotrace]
 
 archives:
   - id: linux-archive
     ids: [linux, linux-extra]
     name_template: '{{ .ProjectName }}_{{ .Version }}_linux_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}'
     formats: [tar.gz]
+    builds_info: { owner: root, group: root }
     files:
       - LICENSE*
       - completions/*
@@ -86,11 +89,15 @@ archives:
       - completions/*
       - man/*/*
 
+release:
+  # A version like 1.2.0-rc.1 gets a prerelease, which GitHub never shows as the latest.
+  prerelease: auto
+
 snapshot:
   version_template: '{{ .Tag }}-next'
 
 nfpms:
-  - license: MIT
+  - license: Apache-2.0
     maintainer: support@anthropic.com
     bindir: /usr
     formats:
@@ -115,7 +122,7 @@ homebrew_casks:
         enabled: true
     homepage: anthropic.com
     description: CLI for the Claude Platform
-    license: MIT
+    license: Apache-2.0
     binaries: ["ant"]
     completions:
       bash: "completions/ant.bash"

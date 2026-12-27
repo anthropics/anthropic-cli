@@ -13,13 +13,14 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/anthropics/anthropic-cli/internal/debugmiddleware"
-	"github.com/anthropics/anthropic-cli/internal/declarative/claude"
-	"github.com/anthropics/anthropic-cli/internal/declarative/core"
-	"github.com/anthropics/anthropic-cli/internal/declarative/render"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/config"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/debugmiddleware"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/claude"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/render"
+	"github.com/anthropics/anthropic-cli/v2/internal/termsafe"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/config"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/charmbracelet/x/term"
 	"github.com/urfave/cli/v3"
 )
@@ -35,13 +36,14 @@ var applyCommand = cli.Command{
 
 Reconciles agents, skills, environments, memory stores, vaults and deployments
 declared in local files against the Claude Developer Platform, then records what
-it did in claude-lock.json.
+it did in claude-lock.json. On Amazon Bedrock, it reconciles agents and memory
+stores.
 
 With no paths, apply reconciles everything already tracked in the lockfile.
 Naming a path adds it to the lockfile and reconciles it, along with everything
 it references. A directory is walked for resources; a glob is expanded.
 
-Nothing is changed until you approve the plan.`,
+No resource is changed until you approve the plan.`,
 	Suggest: true,
 	Flags: []cli.Flag{
 		&cli.BoolFlag{
@@ -81,17 +83,41 @@ Nothing is changed until you approve the plan.`,
 // handleApply is the whole of `ant apply`. It loads the lockfile, confirms the
 // credentials reach the place that lockfile records, loads the named and
 // tracked sources, and plans. Once planned, the plan is always shown. A dry
-// run, a blocked plan, a plan with no work or a declined prompt stops there;
-// anything else is applied and the lockfile updated as it goes.
-func handleApply(ctx context.Context, cmd *cli.Command) error {
+// run, a blocked plan or a declined prompt stops there. A plan with no work
+// changes nothing on the server, and saves the lockfile only if an entry has
+// no stamp yet. Anything else is applied and the lockfile updated as it goes.
+func handleApply(ctx context.Context, cmd *cli.Command) (err error) {
+	// Errors can name files and lockfile entries from the repository, so
+	// escape them before they are printed.
+	defer func() {
+		if err != nil {
+			err = applyError{err}
+		}
+	}()
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	registry := claude.Registry()
+	// Comes first: it reads a credential piped on stdin, which bedrockInUse counts.
+	sdk := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
+	registry, newClient := claude.Registry(), claude.NewClient
+	if bedrockInUse(cmd) {
+		registry, newClient = claude.BedrockRegistry(), claude.NewBedrockClient
+	}
 
 	lock, err := loadApplyLockfile(registry, cmd)
 	if err != nil {
 		return err
+	}
+	if !cmd.Bool("dry-run") {
+		unlock, err := lockApply(lock.Path)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		// Another apply may have saved it before this one took the lock.
+		if lock, err = core.LoadLockfile(registry, lock.Path); err != nil {
+			return err
+		}
 	}
 	root := lock.Root()
 
@@ -102,7 +128,6 @@ func handleApply(ctx context.Context, cmd *cli.Command) error {
 	}
 	interactive := !cmd.Bool("yes") && !cmd.Bool("dry-run") && canPrompt(isTerminal(os.Stdout), isInputPiped()) == nil
 
-	sdk := anthropic.NewClient(getDefaultRequestOptions(cmd)...)
 	origin, err := identifyOrigin(ctx, cmd, sdk, lock)
 	if err != nil {
 		return err
@@ -119,10 +144,11 @@ func handleApply(ctx context.Context, cmd *cli.Command) error {
 		lock.Origin = &origin
 	}
 
-	cacheDir, err := remoteCacheDir()
+	cacheDir, removeCacheDir, err := remoteCacheDir()
 	if err != nil {
 		return err
 	}
+	defer removeCacheDir()
 	fetcher := core.NewGitHubFetcher(cacheDir)
 
 	loader := core.NewLoader(registry, root, fetcher)
@@ -162,7 +188,7 @@ func handleApply(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("no resources found; nothing to apply")
 	}
 
-	client := claude.NewClient(sdk, applyRequestOptions(cmd)...)
+	client := newClient(sdk, applyRequestOptions(cmd)...)
 
 	planner := &core.Planner{
 		Registry: registry,
@@ -199,11 +225,27 @@ func handleApply(ctx context.Context, cmd *cli.Command) error {
 		return fmt.Errorf("refusing to apply")
 	}
 	if !plan.HasWork() {
+		if !plan.LacksStamps() {
+			return nil
+		}
+		// Nobody approved this save, and a recorded origin is never filled in
+		// later: one naming only the host would switch off the organization
+		// and workspace check for good.
+		if lock.Origin == &origin && origin.OrganizationID == "" && origin.WorkspaceID == "" {
+			lock.Origin = nil
+		}
+		// Nothing changes on the server, so there is nothing to confirm.
+		if _, err := (&core.Applier{Client: client, Lock: lock}).Apply(ctx, plan); err != nil {
+			// A read-only checkout with nothing to apply is still up to date.
+			fmt.Fprintln(os.Stderr, "warning: could not save timestamps, so edits made elsewhere won't be noticed:", applyError{err})
+			return nil
+		}
+		renderer.LockfileUpdated(lock.Path)
 		return nil
 	}
 
 	if !cmd.Bool("yes") {
-		ok, err := confirmApply(renderer, plan)
+		ok, err := confirmApply(ctx, renderer, plan)
 		if err != nil {
 			return err
 		}
@@ -219,12 +261,27 @@ func handleApply(ctx context.Context, cmd *cli.Command) error {
 		Report: renderer.Applied,
 	}
 	renderer.BeginApply(plan)
+	defer context.AfterFunc(ctx, func() {
+		stop() // so that a second signal ends the process
+		fmt.Fprintln(os.Stderr, "\nFinishing the current change. Press Ctrl-C again to stop now.")
+	})()
 	result, err := applier.Apply(ctx, plan)
 	if result != nil {
 		renderer.RenderResult(result, lock.Path, err)
 	}
 	return err
 }
+
+// applyError prints an error with control characters escaped and continuation
+// lines indented, so a newline in a file name can't forge a line of output. It
+// unwraps to the original so errors.Is and errors.As still work.
+type applyError struct{ err error }
+
+func (e applyError) Error() string {
+	return strings.ReplaceAll(render.EscapeLines(e.err.Error()), "\n", "\n    ")
+}
+
+func (e applyError) Unwrap() error { return e.err }
 
 // loadApplyLockfile opens the lockfile --lock-file names, or else finds
 // claude-lock.json by walking up from the working directory.
@@ -251,11 +308,35 @@ func loadApplyLockfile(registry *core.Registry, cmd *cli.Command) (*core.Lockfil
 	return core.FindLockfile(registry, wd)
 }
 
+// lockApply refuses to start while another apply uses the lockfile at path, and
+// keeps others out until the returned function is called or the process ends.
+func lockApply(path string) (unlock func(), err error) {
+	f, err := openApplyLock(path)
+	if err == nil {
+		err = tryLockFile(f)
+	}
+	if errors.Is(err, errFileLocked) {
+		f.Close()
+		return nil, fmt.Errorf("another `ant apply` is using %s; run this again when it finishes", render.DisplayPath(path))
+	}
+	if err != nil {
+		fmt.Fprintf(termsafe.Stderr, "warning: could not check whether another `ant apply` is running: %v\n", err)
+	}
+	return func() {
+		unlockFile(f)
+		f.Close()
+	}, nil
+}
+
 // identifyOrigin says where these credentials act. The host is decided
 // locally; the organization and workspace are the server's to say, which
 // keeps the answer right for API keys and tokens no profile describes.
 func identifyOrigin(ctx context.Context, cmd *cli.Command, sdk anthropic.Client, lock *core.Lockfile) (core.Origin, error) {
 	origin := core.Origin{BaseURL: currentBaseURL(cmd)}
+	if bedrockInUse(cmd) {
+		// Bedrock has no route to ask.
+		return origin, nil
+	}
 	if org, ws, err := claude.WhoAmI(ctx, sdk); err == nil {
 		origin.OrganizationID, origin.WorkspaceID = org, ws
 	} else if o := lock.Origin; o != nil && (o.OrganizationID != "" || o.WorkspaceID != "") {
@@ -268,15 +349,21 @@ func identifyOrigin(ctx context.Context, cmd *cli.Command, sdk anthropic.Client,
 	return origin, nil
 }
 
-// currentBaseURL resolves the API host by the client's own precedence: the
-// Google Cloud or AWS tier's own host when that tier is in use, else flag,
-// then environment, then the profile in use, then the SDK default.
+// currentBaseURL resolves the API host by the client's own precedence: a cloud
+// tier's own host when that tier is in use, else flag, then environment, then
+// the profile in use, then the SDK default.
 func currentBaseURL(cmd *cli.Command) string {
 	if googleCloudInUse(cmd) {
 		return googleCloudFromRoot(cmd.Root()).host()
 	}
 	if awsInUse(cmd) {
 		return awsFromRoot(cmd.Root()).host()
+	}
+	if foundryInUse(cmd) {
+		return foundryFromRoot(cmd.Root()).host()
+	}
+	if bedrockInUse(cmd) {
+		return bedrockFromRoot(cmd.Root()).controlPlaneHost()
 	}
 	if flag := cmd.String("base-url"); flag != "" {
 		return flag
@@ -290,16 +377,15 @@ func currentBaseURL(cmd *cli.Command) string {
 	return defaultBaseURL
 }
 
-// profileInUse returns the active profile's config only when that profile is
-// what requests will authenticate with — by the client's own precedence, an
-// API key, auth token, complete federation config, or Google Cloud or AWS
-// settings from flags or the environment win over an implicit profile.
+// profileInUse returns the active profile's config only when requests will
+// authenticate with it: an API key, an auth token, complete federation config
+// or a cloud tier's settings win over an implicit profile.
 func profileInUse(cmd *cli.Command) *config.Config {
 	cfg, explicit := loadProfileIfUsable(cmd)
 	root := cmd.Root()
 	fed := federationFromRoot(root)
-	_, apiKeySet := directCredential(root, "api-key")
-	_, authTokenSet := directCredential(root, "auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	switch {
 	case cfg == nil, apiKeySet, authTokenSet:
 		return nil
@@ -307,7 +393,7 @@ func profileInUse(cmd *cli.Command) *config.Config {
 		return cfg
 	case fed.AnySet() && len(fed.Missing()) == 0:
 		return nil
-	case googleCloudFromRoot(root).AnySet(), awsFromRoot(root).AnySet():
+	case googleCloudFromRoot(root).AnySet(), awsFromRoot(root).AnySet(), foundryFromRoot(root).AnySet(), bedrockFromRoot(root).AnySet():
 		return nil
 	}
 	return cfg
@@ -317,8 +403,8 @@ func profileInUse(cmd *cli.Command) *config.Config {
 // Google Cloud tier, by the client's own precedence.
 func googleCloudInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential(root, "api-key")
-	_, authTokenSet := directCredential(root, "auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !googleCloudFromRoot(root).AnySet() {
 		return false
 	}
@@ -332,9 +418,37 @@ func googleCloudInUse(cmd *cli.Command) bool {
 // by the client's own precedence.
 func awsInUse(cmd *cli.Command) bool {
 	root := cmd.Root()
-	_, apiKeySet := directCredential(root, "api-key")
-	_, authTokenSet := directCredential(root, "auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	if apiKeySet || authTokenSet || !awsFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() {
+		return false
+	}
+	if cfg, explicit := loadProfileIfUsable(cmd); cfg != nil && explicit {
+		return false
+	}
+	return !federationFromRoot(root).AnySet()
+}
+
+// foundryInUse reports whether requests will authenticate through the Foundry
+// tier, by the client's own precedence.
+func foundryInUse(cmd *cli.Command) bool {
+	root := cmd.Root()
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
+	if apiKeySet || authTokenSet || !foundryFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() || awsFromRoot(root).AnySet() {
+		return false
+	}
+	if cfg, explicit := loadProfileIfUsable(cmd); cfg != nil && explicit {
+		return false
+	}
+	return !federationFromRoot(root).AnySet()
+}
+
+func bedrockInUse(cmd *cli.Command) bool {
+	root := cmd.Root()
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
+	if apiKeySet || authTokenSet || !bedrockFromRoot(root).AnySet() || googleCloudFromRoot(root).AnySet() || awsFromRoot(root).AnySet() || foundryFromRoot(root).AnySet() {
 		return false
 	}
 	if cfg, explicit := loadProfileIfUsable(cmd); cfg != nil && explicit {
@@ -360,8 +474,8 @@ func describeOrigin(cmd *cli.Command, o core.Origin) render.OriginSummary {
 	c := render.OriginSummary{Host: hostOf(o.BaseURL), Organization: o.OrganizationID, Workspace: o.WorkspaceID}
 	root := cmd.Root()
 	cfg := profileInUse(cmd)
-	_, apiKeySet := directCredential(root, "api-key")
-	_, authTokenSet := directCredential(root, "auth-token")
+	_, apiKeySet := anthropicCredential(root, "api-key")
+	_, authTokenSet := anthropicCredential(root, "auth-token")
 	switch {
 	case cfg != nil:
 		name, dir := activeProfile(cmd)
@@ -375,15 +489,23 @@ func describeOrigin(cmd *cli.Command, o core.Origin) render.OriginSummary {
 			}
 		}
 	case apiKeySet:
-		c.Credentials = "API key (--api-key / ANTHROPIC_API_KEY)"
+		c.Credentials = "API key (" + credentialSourceLabel(root, "api-key") + ")"
 	case authTokenSet:
-		c.Credentials = "auth token (--auth-token / ANTHROPIC_AUTH_TOKEN)"
+		c.Credentials = "auth token (" + credentialSourceLabel(root, "auth-token") + ")"
 	case googleCloudInUse(cmd):
 		c.Credentials = "Google Cloud (Application Default Credentials)"
 	case awsInUse(cmd) && awsFromRoot(root).APIKey != "":
 		c.Credentials = "AWS (API key)"
 	case awsInUse(cmd):
 		c.Credentials = "AWS (AWS credential chain)"
+	case foundryInUse(cmd) && foundryFromRoot(root).usesAuthToken():
+		c.Credentials = "Foundry (Entra ID token)"
+	case foundryInUse(cmd):
+		c.Credentials = "Foundry (API key)"
+	case bedrockInUse(cmd) && bedrockFromRoot(root).APIKey != "":
+		c.Credentials = "Bedrock (API key)"
+	case bedrockInUse(cmd):
+		c.Credentials = "Bedrock (AWS credential chain)"
 	default:
 		c.Credentials = "workload identity federation"
 	}
@@ -436,16 +558,12 @@ func checkLockOrigin(cmd *cli.Command, lock *core.Lockfile, origin core.Origin) 
 // origin, if there is exactly one obvious candidate.
 func profileFor(cmd *cli.Command, lock *core.Lockfile) string {
 	_, dir := activeProfile(cmd)
-	entries, err := os.ReadDir(filepath.Join(dir, "configs"))
+	names, err := config.ListProfiles(dir)
 	if err != nil {
 		return ""
 	}
 	var match string
-	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok {
-			continue
-		}
+	for _, name := range names {
 		cfg, err := config.LoadProfile(dir, name)
 		if err != nil || cfg == nil {
 			continue
@@ -464,21 +582,6 @@ func profileFor(cmd *cli.Command, lock *core.Lockfile) string {
 	return match
 }
 
-// remoteCacheDir is where URL-sourced skills are unpacked. It sits under the
-// user cache directory rather than the repository so a fetched skill is never
-// mistaken for a local one during a directory walk.
-func remoteCacheDir() (string, error) {
-	base, err := os.UserCacheDir()
-	if err != nil {
-		base = os.TempDir()
-	}
-	dir := filepath.Join(base, "anthropic", "apply-remote")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	return dir, nil
-}
-
 // offerUntracked lists resources under the lockfile root that nothing tracks
 // yet and asks whether to include them in this apply. Declining changes
 // nothing; accepting loads them exactly as if they had been named.
@@ -488,7 +591,9 @@ func offerUntracked(ctx context.Context, r *render.Renderer, loader *core.Loader
 		return err
 	}
 	r.Untracked(lock.Root(), found, !lock.Existed())
+	answered := exitOnInterrupt(ctx)
 	ok, err := r.Confirm(os.Stdin, fmt.Sprintf("Add %s to this apply?", itOrThese(len(found))))
+	answered()
 	if err != nil || !ok {
 		return err
 	}
@@ -530,10 +635,11 @@ func canPrompt(stdoutIsTerminal, stdinIsPiped bool) error {
 // terminal to ask. When the plan has details to show, "d" redraws it the other
 // way and asks again. Any other answer but yes, including an empty line,
 // declines.
-func confirmApply(r *render.Renderer, plan *core.Plan) (bool, error) {
+func confirmApply(ctx context.Context, r *render.Renderer, plan *core.Plan) (bool, error) {
 	if err := canPrompt(isTerminal(os.Stdout), isInputPiped()); err != nil {
 		return false, err
 	}
+	defer exitOnInterrupt(ctx)()
 	reader := bufio.NewReader(os.Stdin)
 	hasDetails := r.HasDetails(plan)
 	for {
@@ -559,4 +665,13 @@ func confirmApply(r *render.Renderer, plan *core.Plan) (bool, error) {
 		}
 		return false, nil
 	}
+}
+
+// exitOnInterrupt ends the process once ctx is cancelled, because cancelling
+// ctx can't stop a read from the terminal. Call answered after that read.
+func exitOnInterrupt(ctx context.Context) (answered func() bool) {
+	return context.AfterFunc(ctx, func() {
+		fmt.Fprintln(os.Stdout, "\nAborted.")
+		os.Exit(130)
+	})
 }

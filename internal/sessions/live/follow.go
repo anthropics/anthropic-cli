@@ -2,13 +2,12 @@ package live
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math/rand/v2"
 	"slices"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 // Tunables; tests shorten them.
@@ -218,10 +217,7 @@ func (c *Conn) handleFrame(frame streamEvent) (needsFlush bool) {
 		return true
 	}
 	c.acc.Accumulate(frame)
-	var ev Event
-	if json.Unmarshal([]byte(frame.RawJSON()), &ev) != nil {
-		return false
-	}
+	ev := recode[Event](frame)
 	if frame.Type == "span.model_request_end" && c.dropStalePreviews() {
 		c.emitReordered()
 	}

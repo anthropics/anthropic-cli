@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -25,7 +25,7 @@ var betaOrganizationTelemetryDestinationsCreate = requestflag.WithInnerFlags(cli
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "workspaces",
-			Usage:    "Which of the organization's workspaces a telemetry destination covers, as a create or update request sets it.",
+			Usage:    "Which of the organization's workspaces the destination covers.",
 			Required: true,
 			BodyPath: "workspaces",
 		},
@@ -36,17 +36,17 @@ var betaOrganizationTelemetryDestinationsCreate = requestflag.WithInnerFlags(cli
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "headers",
-			Usage:    "Request headers that the API sends with every delivery, typically your collector's authentication header (for example `authorization`).\n\nThe API stores the values encrypted and never returns them. Reads show only `header_names`.\n\nAt most 20 headers. Names are at most 128 characters. Two names can't differ only in case. Values are printable ASCII, at most 4,096 characters, and can't begin or end with a space. Names and values together are at most 16,384 bytes.\n\nReserved names are rejected, for example `host`, `cookie`, `user-agent`, and names that start with `content-`, `proxy-`, `x-forwarded-`, or `anthropic-`. For this check, `_` in a name counts as `-`.",
+			Usage:    "Request headers that the API sends with every delivery, typically your collector's authentication header (for example `authorization`).\n\nThe API never returns the values. Reads show only `header_names`.\n\nAt most 20 headers. Names are at most 128 characters. Two names can't differ only in case. Values are printable ASCII, at most 4,096 characters, and can't begin or end with a space. Names and values together are at most 16,384 bytes.\n\nReserved names are rejected, for example `host`, `cookie`, `user-agent`, and names that start with `content-`, `proxy-`, `x-forwarded-`, or `anthropic-`. For this check, `_` in a name counts as `-`.",
 			BodyPath: "headers",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "traces",
-			Usage:    "The settings for the traces that a telemetry destination receives, as a create or update request sets them. An omitted field takes its default on create and keeps its stored value on update.",
+			Usage:    "The settings for the traces that the destination receives. If you leave it out, every setting takes its default.",
 			BodyPath: "traces",
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -67,7 +67,7 @@ var betaOrganizationTelemetryDestinationsCreate = requestflag.WithInnerFlags(cli
 	"traces": {
 		&requestflag.InnerFlag[*string]{
 			Name:       "traces.content-mode",
-			Usage:      "What the spans that the API exports to a telemetry destination contain.\n\nSee the [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-a-content-mode) to learn what the spans contain in each content mode.",
+			Usage:      "What the exported spans contain. Defaults to `metadata_only` on create.\n\nOn update, `null` sets `metadata_only`.\n\n- `metadata_only` - The spans contain identifiers, timing, status, token counts, and similar metadata. They don't contain prompt text, completion text, or tool inputs and outputs.\n- `content` - The spans contain the same metadata as `metadata_only`, plus message and tool content.\n\n  An organization with a data-handling restriction, such as under HIPAA, can't choose this mode. The API exports only metadata for such an organization, even to a destination that already has `content`.",
 			InnerField: "content_mode",
 		},
 		&requestflag.InnerFlag[bool]{
@@ -77,7 +77,7 @@ var betaOrganizationTelemetryDestinationsCreate = requestflag.WithInnerFlags(cli
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "traces.endpoint-url",
-			Usage:      "The full URL of your collector's traces endpoint, for a collector that takes traces on a path other than `/v1/traces`. The API posts traces to it exactly as given and appends nothing.\n\nThe same rules as for `endpoint_url` apply, except that any path is allowed. It must have the same scheme, host, and port as `endpoint_url`. At most 2,048 characters.\n\nOn create, `null` is the same as leaving it out. On update, `null` removes it. The API then posts traces to `endpoint_url` with `/v1/traces` appended. A change of this URL alone keeps the registered headers.",
+			Usage:      "The full URL of your collector's traces endpoint, for a collector that takes traces on a path other than `/v1/traces`. The API posts traces to it exactly as given and appends nothing.\n\nThe same rules as for the destination's `endpoint_url` apply, except that any path is allowed. It must have the same scheme, host, and port as the destination's `endpoint_url`. At most 2,048 characters.\n\nOn create, `null` is the same as leaving it out. On update, `null` removes it. The API then posts traces to the destination's `endpoint_url` with `/v1/traces` appended. A change of this URL alone keeps the registered headers.",
 			InnerField: "endpoint_url",
 		},
 		&requestflag.InnerFlag[*int64]{
@@ -94,14 +94,15 @@ var betaOrganizationTelemetryDestinationsRetrieve = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "destination-id",
-			Usage:     "ID of the destination (`tdst_...`).",
-			Required:  true,
-			PathParam: "destination_id",
+			Name:        "destination-id",
+			Usage:       "ID of the destination (`tdst_...`).",
+			Required:    true,
+			PathParam:   "destination_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -138,22 +139,22 @@ var betaOrganizationTelemetryDestinationsUpdate = requestflag.WithInnerFlags(cli
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "state",
-			Usage:    "The state to set on a telemetry destination, by `type` alone.\n\nA caller can't set the `reason` of a disabled state. Only the API sets it.",
+			Usage:    "Whether the destination receives deliveries after the update. The field can't be `null`.",
 			BodyPath: "state",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "traces",
-			Usage:    "The settings for the traces that a telemetry destination receives, as a create or update request sets them. An omitted field takes its default on create and keeps its stored value on update.",
+			Usage:    "The traces settings to change. Omitted settings keep their stored values.\n\n`null` sets every traces setting to its create default.",
 			BodyPath: "traces",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "workspaces",
-			Usage:    "Which of the organization's workspaces a telemetry destination covers, as a create or update request sets it.",
+			Usage:    "The new workspace scope, in the same form as on create. The field can't be `null`.\n\nThe API refuses an update that changes the type or sends `workspace_ids` while the destination's list has more than 750 workspaces.",
 			BodyPath: "workspaces",
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -170,7 +171,7 @@ var betaOrganizationTelemetryDestinationsUpdate = requestflag.WithInnerFlags(cli
 	"traces": {
 		&requestflag.InnerFlag[*string]{
 			Name:       "traces.content-mode",
-			Usage:      "What the spans that the API exports to a telemetry destination contain.\n\nSee the [OpenTelemetry export guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry#choose-a-content-mode) to learn what the spans contain in each content mode.",
+			Usage:      "What the exported spans contain. Defaults to `metadata_only` on create.\n\nOn update, `null` sets `metadata_only`.\n\n- `metadata_only` - The spans contain identifiers, timing, status, token counts, and similar metadata. They don't contain prompt text, completion text, or tool inputs and outputs.\n- `content` - The spans contain the same metadata as `metadata_only`, plus message and tool content.\n\n  An organization with a data-handling restriction, such as under HIPAA, can't choose this mode. The API exports only metadata for such an organization, even to a destination that already has `content`.",
 			InnerField: "content_mode",
 		},
 		&requestflag.InnerFlag[bool]{
@@ -180,7 +181,7 @@ var betaOrganizationTelemetryDestinationsUpdate = requestflag.WithInnerFlags(cli
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "traces.endpoint-url",
-			Usage:      "The full URL of your collector's traces endpoint, for a collector that takes traces on a path other than `/v1/traces`. The API posts traces to it exactly as given and appends nothing.\n\nThe same rules as for `endpoint_url` apply, except that any path is allowed. It must have the same scheme, host, and port as `endpoint_url`. At most 2,048 characters.\n\nOn create, `null` is the same as leaving it out. On update, `null` removes it. The API then posts traces to `endpoint_url` with `/v1/traces` appended. A change of this URL alone keeps the registered headers.",
+			Usage:      "The full URL of your collector's traces endpoint, for a collector that takes traces on a path other than `/v1/traces`. The API posts traces to it exactly as given and appends nothing.\n\nThe same rules as for the destination's `endpoint_url` apply, except that any path is allowed. It must have the same scheme, host, and port as the destination's `endpoint_url`. At most 2,048 characters.\n\nOn create, `null` is the same as leaving it out. On update, `null` removes it. The API then posts traces to the destination's `endpoint_url` with `/v1/traces` appended. A change of this URL alone keeps the registered headers.",
 			InnerField: "endpoint_url",
 		},
 		&requestflag.InnerFlag[*int64]{
@@ -224,7 +225,7 @@ var betaOrganizationTelemetryDestinationsList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 		&requestflag.Flag[int64]{
@@ -242,14 +243,15 @@ var betaOrganizationTelemetryDestinationsDelete = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "destination-id",
-			Usage:     "ID of the destination (`tdst_...`).",
-			Required:  true,
-			PathParam: "destination_id",
+			Name:        "destination-id",
+			Usage:       "ID of the destination (`tdst_...`).",
+			Required:    true,
+			PathParam:   "destination_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},
@@ -263,14 +265,15 @@ var betaOrganizationTelemetryDestinationsTest = cli.Command{
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
-			Name:      "destination-id",
-			Usage:     "ID of the destination to test (starts with `tdst_`).",
-			Required:  true,
-			PathParam: "destination_id",
+			Name:        "destination-id",
+			Usage:       "ID of the destination to test (starts with `tdst_`).",
+			Required:    true,
+			PathParam:   "destination_id",
+			DataAliases: []string{"id"},
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
-			Usage:      "This endpoint is in beta: requests must send `telemetry-destinations-2026-08-11` in this header.",
+			Usage:      "Optional header to specify the beta version(s) you want to use.",
 			HeaderPath: "anthropic-beta",
 		},
 	},

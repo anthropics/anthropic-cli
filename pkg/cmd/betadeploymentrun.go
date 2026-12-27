@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -85,7 +85,7 @@ var betaDeploymentRunsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "trigger-type",
-			Usage:     "What triggered a deployment run.",
+			Usage:     "Filter runs by what triggered them. Omit to return all runs.\n\n- `schedule` - The run was fired by the deployment's cron schedule.\n- `manual` - The run was started manually by creating a session directly against the deployment.",
 			QueryPath: "trigger_type",
 		},
 		&requestflag.Flag[[]string]{

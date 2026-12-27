@@ -67,29 +67,6 @@ func deletePath(body map[string]any, path string) {
 	delete(cur, segs[len(segs)-1])
 }
 
-// deleteWildcardPath removes a field from every element of an array, given a
-// path of the form "resources[].authorization_token".
-func deleteWildcardPath(body map[string]any, path string) {
-	prefix, rest, found := strings.Cut(path, "[].")
-	if !found {
-		deletePath(body, path)
-		return
-	}
-	raw, ok := getPath(body, prefix)
-	if !ok {
-		return
-	}
-	items, ok := raw.([]any)
-	if !ok {
-		return
-	}
-	for _, item := range items {
-		if m, ok := item.(map[string]any); ok {
-			deleteWildcardPath(m, rest)
-		}
-	}
-}
-
 // deepCopy clones a decoded JSON value so callers can mutate a body without
 // disturbing the parsed source it came from.
 func deepCopy(v any) any {

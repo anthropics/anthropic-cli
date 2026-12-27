@@ -3,23 +3,22 @@ on:
   push:
     branches:
       - '**'
-      - '!integrated/**'
-      - '!stl-preview-head/**'
-      - '!stl-preview-base/**'
-      - '!generated'
-      - '!codegen/**'
-      - 'codegen/stl/**'
-  pull_request:
-    branches-ignore:
-      - 'stl-preview-head/**'
-      - 'stl-preview-base/**'
+      - '!synced/**'
+      - 'synced/published'
+      - 'synced/*--*'
+      - 'synced/*launch*'
+  # No pull_request trigger: pushes to the branches above run this workflow. A pull request from a
+  # fork pushes nothing to this repo, so ci-forks.yml calls this workflow for it.
+  workflow_call:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
-  GOPRIVATE: github.com/anthropics/anthropic-sdk-go,github.com/anthropics/anthropic-sdk-go-private
+  NODE_OPTIONS: --tls-cipher-list=TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:HIGH:!kDHE:!aNULL:!PSK:!SRP:!CAMELLIA
+  GOPRIVATE: github.com/anthropics/anthropic-sdk-go/v2,github.com/anthropics/*
+  GODEBUG: tlskex=no256ecc
 
 jobs:
   lint:
@@ -29,37 +28,44 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'ubuntu-latest-16-core' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'sdk-ubuntu-latest-16-core' }}
+    if: github.repository == 'anthropics/anthropic-cli' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
 
     steps:
+      - uses: $/.github/actions/setup-tls
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - uses: ./.github/actions/setup-go
         with:
           app-id: ${{ vars.GO_PRIVATE_READER_APP_ID }}
           private-key: ${{ secrets.GO_PRIVATE_READER_PRIVATE_KEY }}
+          go-staging-repo: ${{ vars.GO_STAGING_REPO }}
 
-      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base.
-      # With more than one open PR from the branch there is no single base, so none is used.
+      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base. If that
+      # has none either, or the branch doesn't have exactly one open PR, it uses the default branch's.
       - name: Find the PR's base branch
-        if: github.repository == 'anthropics/anthropic-sdk-cli-private'
+        if: github.repository_owner == 'anthropics' && github.repository != 'anthropics/anthropic-cli'
         id: pr-base
         env:
           GH_TOKEN: ${{ github.token }}
+          # Under the workflow's GODEBUG, gh would share no TLS key exchange with GitHub.
+          GODEBUG: ''
           REF_NAME: ${{ github.ref_name }}
         run: |
           BASE_REF="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f head="${GITHUB_REPOSITORY_OWNER}:${REF_NAME}" -f state=open --jq 'if length == 1 then .[0].base.ref else empty end' || true)"
           echo "ref=${BASE_REF}" >> "$GITHUB_OUTPUT"
 
       - name: Link staging branch
-        if: github.repository == 'anthropics/anthropic-sdk-cli-private'
+        if: github.repository_owner == 'anthropics' && github.repository != 'anthropics/anthropic-cli'
         env:
           REF_NAME: ${{ github.ref_name }}
           BASE_REF: ${{ steps.pr-base.outputs.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GO_STAGING_REPO: ${{ vars.GO_STAGING_REPO }}
         run: |
-          if ! ./scripts/link "github.com/anthropics/anthropic-sdk-go-private@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/anthropic-sdk-go-private@${BASE_REF}"}; then
-            echo "::warning::Could not link the Go SDK at ${REF_NAME}${BASE_REF:+ or ${BASE_REF}}, so this build uses the Go SDK version in go.mod"
+          if ! ./scripts/link "github.com/anthropics/${GO_STAGING_REPO}/v2@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/${GO_STAGING_REPO}/v2@${BASE_REF}"} "github.com/anthropics/${GO_STAGING_REPO}/v2@${DEFAULT_BRANCH}"; then
+            echo "::warning::Could not link a branch of the Go SDK, so this build uses the Go SDK version in go.mod"
           fi
 
       - name: Bootstrap
@@ -73,38 +79,44 @@ jobs:
     name: build
     permissions:
       contents: read
-      id-token: write
       pull-requests: read
-    runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'ubuntu-latest-16-core' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'sdk-ubuntu-latest-16-core' }}
+    if: github.repository == 'anthropics/anthropic-cli' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     steps:
+      - uses: $/.github/actions/setup-tls
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - uses: ./.github/actions/setup-go
         with:
           app-id: ${{ vars.GO_PRIVATE_READER_APP_ID }}
           private-key: ${{ secrets.GO_PRIVATE_READER_PRIVATE_KEY }}
+          go-staging-repo: ${{ vars.GO_STAGING_REPO }}
 
-      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base.
-      # With more than one open PR from the branch there is no single base, so none is used.
+      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base. If that
+      # has none either, or the branch doesn't have exactly one open PR, it uses the default branch's.
       - name: Find the PR's base branch
-        if: github.repository == 'anthropics/anthropic-sdk-cli-private'
+        if: github.repository_owner == 'anthropics' && github.repository != 'anthropics/anthropic-cli'
         id: pr-base
         env:
           GH_TOKEN: ${{ github.token }}
+          # Under the workflow's GODEBUG, gh would share no TLS key exchange with GitHub.
+          GODEBUG: ''
           REF_NAME: ${{ github.ref_name }}
         run: |
           BASE_REF="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f head="${GITHUB_REPOSITORY_OWNER}:${REF_NAME}" -f state=open --jq 'if length == 1 then .[0].base.ref else empty end' || true)"
           echo "ref=${BASE_REF}" >> "$GITHUB_OUTPUT"
 
       - name: Link staging branch
-        if: github.repository == 'anthropics/anthropic-sdk-cli-private'
+        if: github.repository_owner == 'anthropics' && github.repository != 'anthropics/anthropic-cli'
         env:
           REF_NAME: ${{ github.ref_name }}
           BASE_REF: ${{ steps.pr-base.outputs.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GO_STAGING_REPO: ${{ vars.GO_STAGING_REPO }}
         run: |
-          if ! ./scripts/link "github.com/anthropics/anthropic-sdk-go-private@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/anthropic-sdk-go-private@${BASE_REF}"}; then
-            echo "::warning::Could not link the Go SDK at ${REF_NAME}${BASE_REF:+ or ${BASE_REF}}, so this build uses the Go SDK version in go.mod"
+          if ! ./scripts/link "github.com/anthropics/${GO_STAGING_REPO}/v2@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/${GO_STAGING_REPO}/v2@${BASE_REF}"} "github.com/anthropics/${GO_STAGING_REPO}/v2@${DEFAULT_BRANCH}"; then
+            echo "::warning::Could not link a branch of the Go SDK, so this build uses the Go SDK version in go.mod"
           fi
 
       - name: Bootstrap
@@ -118,14 +130,25 @@ jobs:
           key: ${{ runner.os }}-cli-go-build-${{ github.run_id }}
           restore-keys: ${{ runner.os }}-cli-go-build-
 
+      # A new version needs its own digest: the goreleaser_Linux_x86_64.tar.gz line of that release's checksums.txt.
+      - name: Install GoReleaser
+        env:
+          GORELEASER_VERSION: v2.17.1
+          GORELEASER_SHA256: a99bbc7ae0d8d897b07c4c497a9b62f222558804715ef219d1af05a7e417bc80
+        run: |
+          curl -fsSL --retry 3 --retry-all-errors \
+            "https://github.com/goreleaser/goreleaser/releases/download/${GORELEASER_VERSION}/goreleaser_Linux_x86_64.tar.gz" \
+            -o "$RUNNER_TEMP/goreleaser.tar.gz"
+          echo "${GORELEASER_SHA256}  $RUNNER_TEMP/goreleaser.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/goreleaser"
+          tar -xzf "$RUNNER_TEMP/goreleaser.tar.gz" -C "$RUNNER_TEMP/goreleaser" goreleaser
+
       - name: Run goreleaser
-        uses: goreleaser/goreleaser-action@ec59f474b9834571250b370d4735c50f8e2d1e29 # v7.0.0
-        with:
-          version: "2.15.2"
-          args: build --snapshot --clean --id macos --id linux --id windows
+        run: |
+          "$RUNNER_TEMP/goreleaser/goreleaser" build --snapshot --clean --id macos --id linux --id windows
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Kept apart from the default GOCACHE so setup-go's go.sum-keyed cache never picks up compile output.
+          # Kept apart from the default GOCACHE so setup-go's cache never picks up compile output.
           GOCACHE: ${{ runner.temp }}/go-build-cache
 
       # Go bumps the mtime of entries it reuses, so this keeps only what this build used and bounds the saved cache.
@@ -134,25 +157,6 @@ jobs:
         env:
           GOCACHE: ${{ runner.temp }}/go-build-cache
         run: find "$GOCACHE" -mindepth 2 -maxdepth 2 -mmin +90 -exec rm -rf {} +
-
-      - name: Get GitHub OIDC Token
-        if: |-
-          github.repository == 'anthropics/anthropic-sdk-cli-private' &&
-          !startsWith(github.ref, 'refs/heads/stl/')
-        id: github-oidc
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
-        with:
-          script: core.setOutput('github_token', await core.getIDToken());
-
-      - name: Upload tarball
-        if: |-
-          github.repository == 'anthropics/anthropic-sdk-cli-private' &&
-          !startsWith(github.ref, 'refs/heads/stl/')
-        env:
-          URL: https://pkg.stainless.com/s
-          AUTH: ${{ steps.github-oidc.outputs.github_token }}
-          SHA: ${{ github.sha }}
-        run: ./scripts/utils/upload-artifact.sh
 
       - name: Upload ant-darwin-arm64
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -208,36 +212,43 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'ubuntu-latest-16-core' }}
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.fork
+    runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'sdk-ubuntu-latest-16-core' }}
+    if: github.repository == 'anthropics/anthropic-cli' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
     steps:
+      - uses: $/.github/actions/setup-tls
+
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - uses: ./.github/actions/setup-go
         with:
           app-id: ${{ vars.GO_PRIVATE_READER_APP_ID }}
           private-key: ${{ secrets.GO_PRIVATE_READER_PRIVATE_KEY }}
+          go-staging-repo: ${{ vars.GO_STAGING_REPO }}
 
-      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base.
-      # With more than one open PR from the branch there is no single base, so none is used.
+      # A branch with no Go SDK branch of its own builds against the Go SDK branch of its PR's base. If that
+      # has none either, or the branch doesn't have exactly one open PR, it uses the default branch's.
       - name: Find the PR's base branch
-        if: github.repository == 'anthropics/anthropic-sdk-cli-private'
+        if: github.repository_owner == 'anthropics' && github.repository != 'anthropics/anthropic-cli'
         id: pr-base
         env:
           GH_TOKEN: ${{ github.token }}
+          # Under the workflow's GODEBUG, gh would share no TLS key exchange with GitHub.
+          GODEBUG: ''
           REF_NAME: ${{ github.ref_name }}
         run: |
           BASE_REF="$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f head="${GITHUB_REPOSITORY_OWNER}:${REF_NAME}" -f state=open --jq 'if length == 1 then .[0].base.ref else empty end' || true)"
           echo "ref=${BASE_REF}" >> "$GITHUB_OUTPUT"
 
       - name: Link staging branch
-        if: github.repository == 'anthropics/anthropic-sdk-cli-private'
+        if: github.repository_owner == 'anthropics' && github.repository != 'anthropics/anthropic-cli'
         env:
           REF_NAME: ${{ github.ref_name }}
           BASE_REF: ${{ steps.pr-base.outputs.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GO_STAGING_REPO: ${{ vars.GO_STAGING_REPO }}
         run: |
-          if ! ./scripts/link "github.com/anthropics/anthropic-sdk-go-private@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/anthropic-sdk-go-private@${BASE_REF}"}; then
-            echo "::warning::Could not link the Go SDK at ${REF_NAME}${BASE_REF:+ or ${BASE_REF}}, so this build uses the Go SDK version in go.mod"
+          if ! ./scripts/link "github.com/anthropics/${GO_STAGING_REPO}/v2@${REF_NAME}" ${BASE_REF:+"github.com/anthropics/${GO_STAGING_REPO}/v2@${BASE_REF}"} "github.com/anthropics/${GO_STAGING_REPO}/v2@${DEFAULT_BRANCH}"; then
+            echo "::warning::Could not link a branch of the Go SDK, so this build uses the Go SDK version in go.mod"
           fi
 
       - name: Bootstrap
@@ -245,3 +256,81 @@ jobs:
 
       - name: Run tests
         run: ./scripts/test
+
+  test-sandboxes:
+    timeout-minutes: 10
+    name: test sandboxes
+    permissions:
+      contents: read
+    runs-on: ${{ github.repository == 'anthropics/anthropic-cli' && 'ubuntu-latest' || 'sdk-ubuntu-latest-16-core' }}
+    if: github.repository == 'anthropics/anthropic-cli' && (github.event_name == 'push' || github.event.pull_request.head.repo.fork)
+    defaults:
+      run:
+        working-directory: sandboxes
+    # This module builds against released versions only, so it needs no private modules.
+    env:
+      GOPRIVATE: ''
+    steps:
+      - uses: $/.github/actions/setup-tls
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      # A branch whose copy of this module matches the one on synced/published skips its tests, so a failure
+      # there doesn't block pull requests that don't touch the module. The tip of synced/published always
+      # runs them, and so does a repo without that branch.
+      - name: Check whether the module differs from synced/published
+        id: module
+        run: |
+          if git fetch --quiet --depth=1 origin synced/published 2>/dev/null &&
+            [[ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]] &&
+            git diff --quiet FETCH_HEAD HEAD -- .; then
+            echo "unchanged=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup go
+        if: steps.module.outputs.unchanged != 'true'
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: sandboxes/go.mod
+          cache-dependency-path: sandboxes/go.sum
+
+      - name: Run lints and tests
+        if: steps.module.outputs.unchanged != 'true'
+        run: |
+          unformatted="$(gofmt -s -l .)"
+          if [[ -n "$unformatted" ]]; then
+            echo "::error::These files in sandboxes aren't formatted:" $unformatted". Run gofmt -s -w . there."
+            exit 1
+          fi
+          go mod tidy -diff
+          go vet ./...
+          go test ./...
+
+  # The one check for branch rules to require. `if: always()` runs it even after a job it needs fails,
+  # so that it fails too: if it were skipped, GitHub would count it as passing.
+  ci:
+    timeout-minutes: 5
+    name: ci
+    needs: [lint, build, test, test-sandboxes]
+    if: always() && github.repository == 'anthropics/anthropic-cli'
+    runs-on: 'ubuntu-latest'
+    permissions: {}
+    steps:
+      - name: Check that lint, build, test and test-sandboxes passed
+        env:
+          RESULTS: lint=${{ needs.lint.result }} build=${{ needs.build.result }} test=${{ needs.test.result }} test-sandboxes=${{ needs.test-sandboxes.result }}
+        run: |
+          status=0
+          passed=0
+          for result in $RESULTS; do
+            case "$result" in
+              *=success) echo "$result"; passed=1 ;;
+              *=skipped) echo "$result" ;;
+              *) echo "::error::The ${result%%=*} job's result was '${result#*=}', so this check fails. Open that job to see why."; status=1 ;;
+            esac
+          done
+          if [ "$status" = 0 ] && [ "$passed" = 0 ]; then
+            echo "::error::Every job this check needs was skipped, so nothing was tested and this check fails."
+            status=1
+          fi
+          exit "$status"

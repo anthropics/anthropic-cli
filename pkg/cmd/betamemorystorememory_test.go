@@ -3,21 +3,22 @@ package cmd
 import (
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/mocktest"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
+	"github.com/anthropics/anthropic-cli/v2/internal/mocktest"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
 )
 
 func TestBetaMemoryStoresMemoriesCreate(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:memory-stores:memories", "create",
 			"--memory-store-id", "memory_store_id",
 			"--content", "content",
-			"--path", "xx",
+			"--path", "/P",
 			"--view", "basic",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
 	})
@@ -26,47 +27,49 @@ func TestBetaMemoryStoresMemoriesCreate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"content: content\n" +
-			"path: xx\n")
+			"path: /P\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:memory-stores:memories", "create",
 			"--memory-store-id", "memory_store_id",
 			"--view", "basic",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
 	})
 }
 
 func TestBetaMemoryStoresMemoriesRetrieve(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:memory-stores:memories", "retrieve",
 			"--memory-store-id", "memory_store_id",
 			"--memory-id", "memory_id",
 			"--view", "basic",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
 	})
 }
 
 func TestBetaMemoryStoresMemoriesUpdate(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:memory-stores:memories", "update",
 			"--memory-store-id", "memory_store_id",
 			"--memory-id", "memory_id",
 			"--view", "basic",
 			"--content", "content",
-			"--path", "xx",
-			"--precondition", "{type: content_sha256, content_sha256: content_sha256}",
-			"--beta", "message-batches-2024-09-24",
+			"--path", "/P",
+			"--precondition", "{type: content_sha256, content_sha256: 210b9798eb53baa4e69d31c1071cf03d212b8ad0ca30cf321e0ea82e120aac26}",
+			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
 	})
@@ -78,16 +81,16 @@ func TestBetaMemoryStoresMemoriesUpdate(t *testing.T) {
 		// Alternative argument passing style using inner flags
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:memory-stores:memories", "update",
 			"--memory-store-id", "memory_store_id",
 			"--memory-id", "memory_id",
 			"--view", "basic",
 			"--content", "content",
-			"--path", "xx",
+			"--path", "/P",
 			"--precondition.type", "content_sha256",
-			"--precondition.content-sha256", "content_sha256",
-			"--beta", "message-batches-2024-09-24",
+			"--precondition.content-sha256", "210b9798eb53baa4e69d31c1071cf03d212b8ad0ca30cf321e0ea82e120aac26",
+			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
 	})
@@ -96,28 +99,29 @@ func TestBetaMemoryStoresMemoriesUpdate(t *testing.T) {
 		// Test piping YAML data over stdin
 		pipeData := []byte("" +
 			"content: content\n" +
-			"path: xx\n" +
+			"path: /P\n" +
 			"precondition:\n" +
 			"  type: content_sha256\n" +
-			"  content_sha256: content_sha256\n")
+			"  content_sha256: 210b9798eb53baa4e69d31c1071cf03d212b8ad0ca30cf321e0ea82e120aac26\n")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:memory-stores:memories", "update",
 			"--memory-store-id", "memory_store_id",
 			"--memory-id", "memory_id",
 			"--view", "basic",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
 	})
 }
 
 func TestBetaMemoryStoresMemoriesList(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:memory-stores:memories", "list",
 			"--max-items", "10",
 			"--memory-store-id", "memory_store_id",
@@ -126,22 +130,23 @@ func TestBetaMemoryStoresMemoriesList(t *testing.T) {
 			"--page", "page",
 			"--path-prefix", "path_prefix",
 			"--view", "basic",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
 	})
 }
 
 func TestBetaMemoryStoresMemoriesDelete(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:memory-stores:memories", "delete",
 			"--memory-store-id", "memory_store_id",
 			"--memory-id", "memory_id",
 			"--expected-content-sha256", "expected_content_sha256",
-			"--beta", "message-batches-2024-09-24",
+			"--beta", "computer-use-2024-10-22",
 			"--workspace-id", "wrkspc_011CZkZaBF1tNoB5wlCeusgy",
 		)
 	})

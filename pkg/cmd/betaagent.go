@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -36,7 +36,7 @@ var betaAgentsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "execution-identity",
-			Usage:    "Execution principal for runs of this agent: `service_account` (the default) or `aws_role`.",
+			Usage:    "Execution principal for runs of this agent. Omitting it, sending null, or sending `{\"type\": \"service_account\"}` stores the default.",
 			BodyPath: "execution_identity",
 		},
 		&requestflag.Flag[[]map[string]any]{
@@ -101,7 +101,7 @@ var betaAgentsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "model.speed",
-			Usage:      "Inference speed mode. Defaults to `standard`.",
+			Usage:      "Inference speed mode. `fast` provides significantly faster output token generation at premium pricing. Defaults to `standard`. Not all models support `fast`; invalid combinations are rejected at create time.\n\nAllowed values: \"standard\", \"fast\".",
 			InnerField: "speed",
 		},
 	},
@@ -142,7 +142,7 @@ var betaAgentsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "multiagent.advisor",
-			Usage:      "Whether the session's primary thread can consult an advisor model.",
+			Usage:      "Whether the session's primary thread can consult an advisor model. Defaults to disabled.",
 			InnerField: "advisor",
 		},
 		&requestflag.InnerFlag[[]any]{
@@ -152,12 +152,12 @@ var betaAgentsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "multiagent.subagents",
-			Usage:      "Whether the agent can spawn session threads.",
+			Usage:      "Whether the agent can spawn session threads. Defaults to enabled.",
 			InnerField: "subagents",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "multiagent.workflows",
-			Usage:      "Whether the agent can start workflow runs.",
+			Usage:      "Whether the agent can start workflow runs. Defaults to enabled.",
 			InnerField: "workflows",
 		},
 	},
@@ -199,7 +199,7 @@ var betaAgentsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.input-schema",
-			Usage:      "JSON Schema for custom tool input parameters.",
+			Usage:      "JSON Schema defining the expected input parameters for the tool.",
 			InnerField: "input_schema",
 		},
 		&requestflag.InnerFlag[string]{
@@ -211,6 +211,11 @@ var betaAgentsCreate = requestflag.WithInnerFlags(cli.Command{
 			Name:       "tool.name",
 			Usage:      "Unique name for the tool. 1-128 characters; letters, digits, underscores, and hyphens.",
 			InnerField: "name",
+		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "tool.permission-policy",
+			Usage:      "Permission policy for this tool, evaluated by the server for each call. The decision is in `evaluated_permission` on the call's `agent.custom_tool_use` event. On allow the client runs the tool and sends `user.custom_tool_result`. On ask the client first answers with `user.tool_confirmation` naming the event id and, if it allowed the call, runs the tool and sends `user.custom_tool_result` for the same id. On deny the client does not run the tool: the server closes the call with an error result itself, any result the client sends for that id has no effect, and the agent continues. Defaults to always_allow.",
+			InnerField: "permission_policy",
 		},
 	},
 })
@@ -265,13 +270,14 @@ var betaAgentsUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "execution-identity",
-			Usage:    "Execution principal for runs of this agent: `service_account` (the default) or `aws_role`.",
+			Usage:    "Execution principal for runs of this agent. Full replacement. Omit to preserve; send null or `{\"type\": \"service_account\"}` to restore the default.",
 			BodyPath: "execution_identity",
 		},
-		&requestflag.Flag[any]{
+		&requestflag.Flag[[]map[string]any]{
 			Name:     "mcp-server",
 			Usage:    "MCP servers. Full replacement. Omit to preserve; send empty array or `null` to clear. Names must be unique. Maximum 20. Every server must be referenced by an `mcp_toolset` in the agent's resulting `tools`; unreferenced servers are rejected. See the [MCP connector guide](https://platform.claude.com/docs/en/managed-agents/mcp-connector).",
 			BodyPath: "mcp_servers",
+			Nullable: true,
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "metadata",
@@ -285,7 +291,7 @@ var betaAgentsUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "multiagent",
-			Usage:    "Multiagent orchestration configuration.",
+			Usage:    "Multiagent orchestration configuration. Full replacement. Omit to preserve; send null to clear.",
 			BodyPath: "multiagent",
 		},
 		&requestflag.Flag[string]{
@@ -293,20 +299,22 @@ var betaAgentsUpdate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "Human-readable name. Must be non-empty. Omit to preserve. Cannot be cleared.",
 			BodyPath: "name",
 		},
-		&requestflag.Flag[any]{
+		&requestflag.Flag[[]map[string]any]{
 			Name:     "skill",
 			Usage:    "Skills. Full replacement. Omit to preserve; send empty array or null to clear.",
 			BodyPath: "skills",
+			Nullable: true,
 		},
 		&requestflag.Flag[*string]{
 			Name:     "system",
 			Usage:    "System prompt. Omit to preserve; send empty string or null to clear.",
 			BodyPath: "system",
 		},
-		&requestflag.Flag[any]{
+		&requestflag.Flag[[]map[string]any]{
 			Name:     "tool",
 			Usage:    "Tool configurations available to the agent. Full replacement. Omit to preserve; send empty array or null to clear. Maximum of 256 tools across all toolsets allowed.",
 			BodyPath: "tools",
+			Nullable: true,
 		},
 		&requestflag.Flag[int64]{
 			Name:     "version",
@@ -341,22 +349,19 @@ var betaAgentsUpdate = requestflag.WithInnerFlags(cli.Command{
 	},
 	"mcp-server": {
 		&requestflag.InnerFlag[string]{
-			Name:                  "mcp-server.name",
-			Usage:                 "Unique name for this server, referenced by mcp_toolset configurations. 1-255 characters.",
-			InnerField:            "name",
-			OuterIsArrayOfObjects: true,
+			Name:       "mcp-server.name",
+			Usage:      "Unique name for this server, referenced by mcp_toolset configurations. 1-255 characters.",
+			InnerField: "name",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "mcp-server.type",
-			Usage:                 `Allowed values: "url".`,
-			InnerField:            "type",
-			OuterIsArrayOfObjects: true,
+			Name:       "mcp-server.type",
+			Usage:      `Allowed values: "url".`,
+			InnerField: "type",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "mcp-server.url",
-			Usage:                 "Endpoint URL for the MCP server.",
-			InnerField:            "url",
-			OuterIsArrayOfObjects: true,
+			Name:       "mcp-server.url",
+			Usage:      "Endpoint URL for the MCP server.",
+			InnerField: "url",
 		},
 	},
 	"model": {
@@ -377,7 +382,7 @@ var betaAgentsUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "model.speed",
-			Usage:      "Inference speed mode. Defaults to `standard`.",
+			Usage:      "Inference speed mode. `fast` provides significantly faster output token generation at premium pricing. Defaults to `standard`. Not all models support `fast`; invalid combinations are rejected at create time.\n\nAllowed values: \"standard\", \"fast\".",
 			InnerField: "speed",
 		},
 	},
@@ -389,7 +394,7 @@ var betaAgentsUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "multiagent.advisor",
-			Usage:      "Whether the session's primary thread can consult an advisor model.",
+			Usage:      "Whether the session's primary thread can consult an advisor model. Defaults to disabled.",
 			InnerField: "advisor",
 		},
 		&requestflag.InnerFlag[[]any]{
@@ -399,75 +404,70 @@ var betaAgentsUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "multiagent.subagents",
-			Usage:      "Whether the agent can spawn session threads.",
+			Usage:      "Whether the agent can spawn session threads. Defaults to enabled.",
 			InnerField: "subagents",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "multiagent.workflows",
-			Usage:      "Whether the agent can start workflow runs.",
+			Usage:      "Whether the agent can start workflow runs. Defaults to enabled.",
 			InnerField: "workflows",
 		},
 	},
 	"skill": {
 		&requestflag.InnerFlag[string]{
-			Name:                  "skill.skill-id",
-			Usage:                 `Identifier of the Anthropic skill (e.g., "xlsx").`,
-			InnerField:            "skill_id",
-			OuterIsArrayOfObjects: true,
+			Name:       "skill.skill-id",
+			Usage:      `Identifier of the Anthropic skill (e.g., "xlsx").`,
+			InnerField: "skill_id",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "skill.type",
-			Usage:                 `Allowed values: "anthropic", "custom".`,
-			InnerField:            "type",
-			OuterIsArrayOfObjects: true,
+			Name:       "skill.type",
+			Usage:      `Allowed values: "anthropic", "custom".`,
+			InnerField: "type",
 		},
 		&requestflag.InnerFlag[*string]{
-			Name:                  "skill.version",
-			Usage:                 "Version to pin. Defaults to latest if omitted.",
-			InnerField:            "version",
-			OuterIsArrayOfObjects: true,
+			Name:       "skill.version",
+			Usage:      "Version to pin. Defaults to latest if omitted.",
+			InnerField: "version",
 		},
 	},
 	"tool": {
 		&requestflag.InnerFlag[string]{
-			Name:                  "tool.type",
-			Usage:                 `Allowed values: "agent_toolset_20260401", "mcp_toolset", "custom".`,
-			InnerField:            "type",
-			OuterIsArrayOfObjects: true,
+			Name:       "tool.type",
+			Usage:      `Allowed values: "agent_toolset_20260401", "mcp_toolset", "custom".`,
+			InnerField: "type",
 		},
 		&requestflag.InnerFlag[any]{
-			Name:                  "tool.configs",
-			InnerField:            "configs",
-			OuterIsArrayOfObjects: true,
+			Name:       "tool.configs",
+			InnerField: "configs",
 		},
 		&requestflag.InnerFlag[any]{
-			Name:                  "tool.default-config",
-			InnerField:            "default_config",
-			OuterIsArrayOfObjects: true,
+			Name:       "tool.default-config",
+			InnerField: "default_config",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "tool.description",
-			Usage:                 "Description of what the tool does, shown to the agent to help it decide when to use the tool.",
-			InnerField:            "description",
-			OuterIsArrayOfObjects: true,
+			Name:       "tool.description",
+			Usage:      "Description of what the tool does, shown to the agent to help it decide when to use the tool.",
+			InnerField: "description",
 		},
 		&requestflag.InnerFlag[map[string]any]{
-			Name:                  "tool.input-schema",
-			Usage:                 "JSON Schema for custom tool input parameters.",
-			InnerField:            "input_schema",
-			OuterIsArrayOfObjects: true,
+			Name:       "tool.input-schema",
+			Usage:      "JSON Schema defining the expected input parameters for the tool.",
+			InnerField: "input_schema",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "tool.mcp-server-name",
-			Usage:                 "Name of the MCP server. Must match a server name from the mcp_servers array. 1-255 characters.",
-			InnerField:            "mcp_server_name",
-			OuterIsArrayOfObjects: true,
+			Name:       "tool.mcp-server-name",
+			Usage:      "Name of the MCP server. Must match a server name from the mcp_servers array. 1-255 characters.",
+			InnerField: "mcp_server_name",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "tool.name",
-			Usage:                 "Unique name for the tool. 1-128 characters; letters, digits, underscores, and hyphens.",
-			InnerField:            "name",
-			OuterIsArrayOfObjects: true,
+			Name:       "tool.name",
+			Usage:      "Unique name for the tool. 1-128 characters; letters, digits, underscores, and hyphens.",
+			InnerField: "name",
+		},
+		&requestflag.InnerFlag[map[string]any]{
+			Name:       "tool.permission-policy",
+			Usage:      "Permission policy for this tool, evaluated by the server for each call. The decision is in `evaluated_permission` on the call's `agent.custom_tool_use` event. On allow the client runs the tool and sends `user.custom_tool_result`. On ask the client first answers with `user.tool_confirmation` naming the event id and, if it allowed the call, runs the tool and sends `user.custom_tool_result` for the same id. On deny the client does not run the tool: the server closes the call with an error result itself, any result the client sends for that id has no effect, and the agent continues. Defaults to always_allow.",
+			InnerField: "permission_policy",
 		},
 	},
 })

@@ -3,14 +3,15 @@ package cmd
 import (
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/mocktest"
+	"github.com/anthropics/anthropic-cli/v2/internal/mocktest"
 )
 
 func TestBetaOrganizationRBACGroupsMembersList(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:rbac-groups:members", "list",
 			"--max-items", "10",
 			"--rbac-group-id", "rbac_group_id",
@@ -21,22 +22,23 @@ func TestBetaOrganizationRBACGroupsMembersList(t *testing.T) {
 }
 
 func TestBetaOrganizationRBACGroupsMembersAdd(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:rbac-groups:members", "add",
 			"--rbac-group-id", "rbac_group_id",
-			"--user-id", "user_01WCz1FkmYMm4gnmykNKUu3Q",
+			"--user-id", "user_01WxYzAbCdEfGhJkMnPqRsTu",
 		)
 	})
 
 	t.Run("piping data", func(t *testing.T) {
 		// Test piping YAML data over stdin
-		pipeData := []byte("user_id: user_01WCz1FkmYMm4gnmykNKUu3Q")
+		pipeData := []byte("user_id: user_01WxYzAbCdEfGhJkMnPqRsTu")
 		mocktest.TestRunMockTestWithPipeAndFlags(
 			t, pipeData,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:rbac-groups:members", "add",
 			"--rbac-group-id", "rbac_group_id",
 		)
@@ -44,10 +46,11 @@ func TestBetaOrganizationRBACGroupsMembersAdd(t *testing.T) {
 }
 
 func TestBetaOrganizationRBACGroupsMembersRemove(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "string")
 	t.Run("regular flags", func(t *testing.T) {
 		mocktest.TestRunMockTestWithFlags(
 			t,
-			"--api-key", "string",
+			"--base-url", mocktest.ServerWithQuery(t, "beta=true"),
 			"beta:organization:rbac-groups:members", "remove",
 			"--rbac-group-id", "rbac_group_id",
 			"--user-id", "user_id",

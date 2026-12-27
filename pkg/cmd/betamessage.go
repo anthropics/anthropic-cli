@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -19,13 +19,13 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 	Flags: []cli.Flag{
 		&requestflag.Flag[int64]{
 			Name:     "max-tokens",
-			Usage:    "The maximum number of tokens to generate before stopping.\n\nNote that our models may stop _before_ reaching this maximum. This parameter only specifies the absolute maximum number of tokens to generate.\n\nSet to `0` to populate the [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache) without generating a response.\n\nDifferent models have different maximum values for this parameter.  See [models](https://platform.claude.com/docs/en/about-claude/models/overview) for details.",
+			Usage:    "The maximum number of tokens to generate before stopping.\n\nNote that our models may stop _before_ reaching this maximum. The limit applies to each call to the requested model. A request that uses server tools can call the model more than once, so `usage.output_tokens` can exceed `max_tokens`.\n\nSet to `0` to populate the [prompt cache](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pre-warming-the-cache) without generating a response.\n\nDifferent models have different maximum values for this parameter.  See [models](https://platform.claude.com/docs/en/about-claude/models/overview) for details.",
 			Required: true,
 			BodyPath: "max_tokens",
 		},
 		&requestflag.Flag[[]map[string]any]{
 			Name:     "message",
-			Usage:    "Input messages.\n\nOur models are trained to operate on alternating `user` and `assistant` conversational turns. When creating a new `Message`, you specify the prior conversational turns with the `messages` parameter, and the model then generates the next `Message` in the conversation. Consecutive `user` or `assistant` turns in your request will be combined into a single turn.\n\nEach input message must be an object with a `role` and `content`. You can specify a single `user`-role message, or you can include multiple `user` and `assistant` messages.\n\nIf the final message uses the `assistant` role, the response content will continue immediately from the content in that message. This can be used to constrain part of the model's response. This is called prefill. On models that don't support prefill, creating a message that ends with a partial `assistant` response returns a 400 error. See [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).\n\nExample with a single `user` message:\n\n```json\n[{\"role\": \"user\", \"content\": \"Hello, Claude\"}]\n```\n\nExample with multiple conversational turns:\n\n```json\n[\n  {\"role\": \"user\", \"content\": \"Hello there.\"},\n  {\"role\": \"assistant\", \"content\": \"Hi, I'm Claude. How can I help you?\"},\n  {\"role\": \"user\", \"content\": \"Can you explain LLMs in plain English?\"},\n]\n```\n\nExample with a partially-filled response from Claude, for models that support prefill:\n\n```json\n[\n  {\"role\": \"user\", \"content\": \"What's the Greek name for Sun? (A) Sol (B) Helios (C) Sun\"},\n  {\"role\": \"assistant\", \"content\": \"The best answer is (\"},\n]\n```\n\nEach input message `content` may be either a single `string` or an array of content blocks, where each block has a specific `type`. Using a `string` for `content` is shorthand for an array of one content block of type `\"text\"`. The following input messages are equivalent:\n\n```json\n{\"role\": \"user\", \"content\": \"Hello, Claude\"}\n```\n\n```json\n{\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"Hello, Claude\"}]}\n```\n\nSee [input examples](https://platform.claude.com/docs/en/build-with-claude/working-with-messages).\n\nNote that if you want to include a [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role), you can use the top-level `system` parameter — there is no `\"system\"` role for input messages in the Messages API.\n\nThere is a limit of 100,000 messages in a single request.",
+			Usage:    "Input messages.\n\nOur models are trained to operate on alternating `user` and `assistant` conversational turns. When creating a new `Message`, you specify the prior conversational turns with the `messages` parameter, and the model then generates the next `Message` in the conversation. Consecutive `user` or `assistant` turns in your request will be combined into a single turn.\n\nEach input message must be an object with a `role` and `content`. You can specify a single `user`-role message, or you can include multiple `user` and `assistant` messages.\n\nIf the final message uses the `assistant` role, the response content will continue immediately from the content in that message. This can be used to constrain part of the model's response. This is called prefill. On models that don't support prefill, creating a message that ends with a partial `assistant` response returns a 400 error. See [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).\n\nExample with a single `user` message:\n\n```json\n[{\"role\": \"user\", \"content\": \"Hello, Claude\"}]\n```\n\nExample with multiple conversational turns:\n\n```json\n[\n  {\"role\": \"user\", \"content\": \"Hello there.\"},\n  {\"role\": \"assistant\", \"content\": \"Hi, I'm Claude. How can I help you?\"},\n  {\"role\": \"user\", \"content\": \"Can you explain LLMs in plain English?\"},\n]\n```\n\nExample with a partially-filled response from Claude, for models that support prefill:\n\n```json\n[\n  {\"role\": \"user\", \"content\": \"What's the Greek name for Sun? (A) Sol (B) Helios (C) Sun\"},\n  {\"role\": \"assistant\", \"content\": \"The best answer is (\"},\n]\n```\n\nEach input message `content` may be either a single `string` or an array of content blocks, where each block has a specific `type`. Using a `string` for `content` is shorthand for an array of one content block of type `\"text\"`. The following input messages are equivalent:\n\n```json\n{\"role\": \"user\", \"content\": \"Hello, Claude\"}\n```\n\n```json\n{\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"Hello, Claude\"}]}\n```\n\nSee [input examples](https://platform.claude.com/docs/en/build-with-claude/working-with-messages).\n\nNote that if you want to include a [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role), you can use the top-level `system` parameter.\n\nThere is a limit of 100,000 messages in a single request.",
 			Required: true,
 			BodyPath: "messages",
 		},
@@ -36,12 +36,18 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 			BodyPath: "model",
 		},
 		&requestflag.Flag[map[string]any]{
+			Name:     "billing-policy",
+			Usage:    "Declares which organization is billed for this request. `{\"type\": \"billing_policy\", \"bill_to\": \"user_profile\"}` bills the customer behind the user profile named in the `anthropic-user-profile-id` header, instead of your organization. If that customer has not linked an Anthropic organization to the profile, or has not allowed your organization to bill it, the request is rejected rather than billed to you. Omit the field, or send `\"bill_to\": \"self\"` (the default), to be billed as usual.\n\nMessage Batches does not currently support billing the customer behind a user profile. In a batch, omit the field or send `\"bill_to\": \"self\"`. A request in a batch that sets `\"bill_to\": \"user_profile\"` gets an `errored` result with an `invalid_request_error`, nobody is billed for it, and the batch's other requests run as usual.",
+			BodyPath: "billing_policy",
+		},
+		&requestflag.Flag[map[string]any]{
 			Name:     "cache-control",
+			Usage:    "Top-level cache control automatically applies a cache_control marker to the last cacheable block in the request.",
 			BodyPath: "cache_control",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "compaction",
-			Usage:    "Compact the whole conversation and return a signed `compaction` block,\nalone, that a later request sends back first in `messages`, in place of\nthe messages it summarizes. There is no trigger and no pause flag: sending\nthe parameter compacts, and nothing is sampled after the block.\n\nThe summarization prompt is the server's own unless `instructions` are\ngiven, which then replace it for this request; a value that is empty or\nonly whitespace counts as absent.",
+			Usage:    "Compaction configuration.\n\nWhen set on `POST /v1/messages`, the request is a compaction request: the conversation in `messages` is summarized and the response holds only the resulting `compaction` block (`stop_reason` `\"compaction\"`), which later requests send first in `messages` in place of the messages it summarizes. `POST /v1/messages/count_tokens` accepts this parameter and ignores it: the count it returns is for the conversation in `messages` as sent. Cannot be combined with `context_management`.",
 			BodyPath: "compaction",
 		},
 		&requestflag.Flag[any]{
@@ -51,11 +57,12 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "context-management",
+			Usage:    "Context management configuration.\n\nThis allows you to control how Claude manages context across multiple requests, such as whether to clear function results or not.",
 			BodyPath: "context_management",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "diagnostics",
-			Usage:    "Request-level diagnostics. Currently carries the previous response\nid for prompt-cache divergence reporting.",
+			Usage:    "Request-level diagnostics. Supply `previous_message_id` to have the response include `diagnostics.cache_miss_reason` explaining any prompt-cache divergence from that prior request.",
 			BodyPath: "diagnostics",
 		},
 		&requestflag.Flag[any]{
@@ -80,24 +87,37 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "metadata",
+			Usage:    "An object describing metadata about the request.",
 			BodyPath: "metadata",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "output-config",
+			Usage:    "Configuration options for the model's output, such as the output format.",
 			BodyPath: "output_config",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "output-format",
+			Usage:    "Deprecated: Use `output_config.format` instead. This parameter will be removed in a future release. A schema to specify Claude's output format in responses. `output_config.format` replaces this parameter. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
 			BodyPath: "output_format",
+		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "resumption",
+			Usage:    "With `{\"type\": \"enabled\"}`, a response that stops at `max_tokens`, the server timeout, `pause_turn` or a refusal leaves any incomplete block out of `content`, and `stop_details.resumption` says whether a token continues the turn. After a refusal, the token is for another model. `{\"type\": \"disabled\"}`, the default, returns no token.",
+			BodyPath: "resumption",
+		},
+		&requestflag.Flag[*int64]{
+			Name:     "server-timeout-minutes",
+			Usage:    "How many minutes the server works on the request: an integer from 15 to 60. The default is 60. The value is an upper bound and is not precise. A request that is still running at the timeout ends in a `timeout_error`. With `resumption` enabled, it ends with `stop_reason: \"server_timeout\"` instead, unless it has no new output or the server cannot stop it cleanly. A client that enables `resumption` can set its own timeout to the same value.",
+			BodyPath: "server_timeout_minutes",
 		},
 		&requestflag.Flag[string]{
 			Name:     "service-tier",
-			Usage:    "Determines whether to use priority capacity (if available) or standard capacity for this request.\n\nAnthropic offers different levels of service for your API requests. See [service-tiers](https://platform.claude.com/docs/en/api/service-tiers) for details.",
+			Usage:    "Determines whether to use priority capacity (if available) or standard capacity for this request.\n\nAnthropic offers different levels of service for your API requests. See [service-tiers](https://platform.claude.com/docs/en/api/service-tiers) for details.\n\nAllowed values: \"auto\", \"standard_only\".",
 			BodyPath: "service_tier",
 		},
 		&requestflag.Flag[*string]{
 			Name:     "speed",
-			Usage:    "The inference speed mode for this request. `\"fast\"` enables high output-tokens-per-second inference.\n\nSome models require the `fast-mode-2026-02-01` beta header for any `speed` value. See [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for which models.",
+			Usage:    "The inference speed mode for this request. `\"fast\"` enables high output-tokens-per-second inference.\n\nSome models require the `fast-mode-2026-02-01` beta header when `speed` is `\"fast\"`. See [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for which models.\n\nAllowed values: \"standard\", \"fast\".",
 			BodyPath: "speed",
 		},
 		&requestflag.Flag[[]string]{
@@ -115,15 +135,15 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "System prompt.\n\nA system prompt is a way of providing context and instructions to Claude, such as specifying a particular goal or role. See our [guide to system prompts](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role).",
 			BodyPath: "system",
 		},
-		&requestflag.Flag[float64]{
-			Name:     "temperature",
-			Usage:    "Amount of randomness injected into the response.\n\nDefaults to `1.0`. Ranges from `0.0` to `1.0`. Use `temperature` closer to `0.0` for analytical / multiple choice, and closer to `1.0` for creative and generative tasks.\n\nNote that even with `temperature` of `0.0`, the results will not be fully deterministic.",
-			BodyPath: "temperature",
-		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "thinking",
 			Usage:    "Configuration for Claude's thinking.\n\nWith `{\"type\": \"adaptive\"}`, Claude decides when and how much to think. With `{\"type\": \"enabled\"}` (manual extended thinking), you set a `budget_tokens` of at least 1,024. Thinking tokens count toward your `max_tokens` limit.\n\nWhich `type` values are accepted, and what happens when you omit `thinking`, depend on the model. See [thinking](https://platform.claude.com/docs/en/build-with-claude/thinking#configuring-thinking) for each model's behavior.",
 			BodyPath: "thinking",
+		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "thread",
+			Usage:    "Server-held conversation state (a Thread). `{\"type\": \"create\"}` asks the server to hold this conversation's state under the response's `id`; `{\"type\": \"continue\", \"previous_message_id\": ...}` resumes from a previous response so only the new turn's messages are sent. The response shape is unchanged.",
+			BodyPath: "thread",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "tool-choice",
@@ -135,16 +155,6 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "Definitions of tools that the model may use.\n\nIf you include `tools` in your API request, the model may return `tool_use` content blocks that represent the model's use of those tools. You can then run those tools using the tool input generated by the model and then optionally return results back to the model using `tool_result` content blocks.\n\nThere are two types of tools: **client tools** and **server tools**. The behavior described below applies to client tools. For [server tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/server-tools), see their individual documentation as each has its own behavior (e.g., the [web search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool)).\n\nEach tool definition includes:\n\n* `name`: Name of the tool.\n* `description`: Optional, but strongly-recommended description of the tool.\n* `input_schema`: [JSON schema](https://json-schema.org/draft/2020-12) for the tool `input` shape that the model will produce in `tool_use` output content blocks.\n\nFor example, if you defined `tools` as:\n\n```json\n[\n  {\n    \"name\": \"get_stock_price\",\n    \"description\": \"Get the current stock price for a given ticker symbol.\",\n    \"input_schema\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"ticker\": {\n          \"type\": \"string\",\n          \"description\": \"The stock ticker symbol, e.g. AAPL for Apple Inc.\"\n        }\n      },\n      \"required\": [\"ticker\"]\n    }\n  }\n]\n```\n\nAnd then asked the model \"What's the S&P 500 at today?\", the model might produce `tool_use` content blocks in the response like this:\n\n```json\n[\n  {\n    \"type\": \"tool_use\",\n    \"id\": \"toolu_01D7FLrfh4GYq7yT1ULFeyMV\",\n    \"name\": \"get_stock_price\",\n    \"input\": { \"ticker\": \"^GSPC\" }\n  }\n]\n```\n\nYou might then run your `get_stock_price` tool with `{\"ticker\": \"^GSPC\"}` as an input, and return the following back to the model in a subsequent `user` message:\n\n```json\n[\n  {\n    \"type\": \"tool_result\",\n    \"tool_use_id\": \"toolu_01D7FLrfh4GYq7yT1ULFeyMV\",\n    \"content\": \"259.75 USD\"\n  }\n]\n```\n\nTools can be used for workflows that include running client-side tools and functions, or more generally whenever you want the model to produce a particular JSON structure of output.\n\nSee our [guide](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview) for more details.",
 			BodyPath: "tools",
 		},
-		&requestflag.Flag[int64]{
-			Name:     "top-k",
-			Usage:    "Only sample from the top K options for each subsequent token.\n\nUsed to remove \"long tail\" low probability responses. [Learn more technical details here](https://towardsdatascience.com/how-to-sample-from-language-models-682bceb97277).\n\nRecommended for advanced use cases only.",
-			BodyPath: "top_k",
-		},
-		&requestflag.Flag[float64]{
-			Name:     "top-p",
-			Usage:    "Use nucleus sampling.\n\nIn nucleus sampling, we compute the cumulative distribution over all the options for each subsequent token in decreasing probability order and cut it off once it reaches a particular probability specified by `top_p`.\n\nRecommended for advanced use cases only.",
-			BodyPath: "top_p",
-		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
 			Usage:      "Optional header to specify the beta version(s) you want to use.",
@@ -152,7 +162,7 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:       "user-profile-id",
-			Usage:      "The user profile ID to attribute this request to. Use when acting on behalf of a party other than your organization. Requires the `user-profiles` beta header.",
+			Usage:      "The user profile ID to attribute this request to. Use when acting on behalf of a party other than your organization.",
 			HeaderPath: "anthropic-user-profile-id",
 		},
 		&requestflag.Flag[string]{
@@ -169,10 +179,6 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 	HideHelpCommand: true,
 }, map[string][]requestflag.HasOuterFlag{
 	"message": {
-		&requestflag.InnerFlag[[]map[string]any]{
-			Name:       "message.content",
-			InnerField: "content",
-		},
 		&requestflag.InnerFlag[string]{
 			Name:       "message.role",
 			Usage:      `Allowed values: "user", "assistant", "system".`,
@@ -180,13 +186,29 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "message.clear-at",
-			Usage:      "How long this system message's text stays in front of the model. `\"never\"` (the default) renders it on every request that includes it. `\"next_user_message\"` renders it only for the user turn it follows: once a later `role: \"user\"` message exists in `messages` the message stays in the array (send it unchanged) but is no longer shown to the model. Only permitted on `role: \"system\"` messages.",
+			Usage:      "How long this system message's text stays in front of the model. `\"never\"` (the default) renders it on every request that includes it. `\"next_user_message\"` renders it only for the user turn it follows: once a later `role: \"user\"` message exists in `messages` the message stays in the array (send it unchanged) but is no longer shown to the model. Only permitted on `role: \"system\"` messages.\n\nAllowed values: \"next_user_message\", \"never\".",
 			InnerField: "clear_at",
+		},
+		&requestflag.InnerFlag[any]{
+			Name:       "message.content",
+			InnerField: "content",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "message.output-config",
 			Usage:      "Per-message output configuration on a role:\"system\" input message.\n\nFields here apply per-turn; ``format`` remains top-level only. An\nempty ``{}`` is accepted on a message that carries content; a message\nwith neither content nor output_config fields is rejected.",
 			InnerField: "output_config",
+		},
+	},
+	"billing-policy": {
+		&requestflag.InnerFlag[string]{
+			Name:       "billing-policy.type",
+			Usage:      `Allowed values: "billing_policy".`,
+			InnerField: "type",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "billing-policy.bill-to",
+			Usage:      "Who is billed. `self`, the default, bills your organization, as if `billing_policy` were omitted. `user_profile` bills the customer behind the user profile the request names; if that customer has not linked an Anthropic organization to the profile, or has not allowed your organization to bill it, the request is rejected rather than billed to you.\n\nAllowed values: \"self\", \"user_profile\".",
+			InnerField: "bill_to",
 		},
 	},
 	"cache-control": {
@@ -197,7 +219,7 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "cache-control.ttl",
-			Usage:      "The time-to-live for the cache control breakpoint.\n\nThis may be one the following values:\n- `5m`: 5 minutes\n- `1h`: 1 hour\n\nDefaults to `5m`. See [prompt caching pricing](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) for details.",
+			Usage:      "The time-to-live for the cache control breakpoint.\n\nThis may be one the following values:\n- `5m`: 5 minutes\n- `1h`: 1 hour\n\nDefaults to `5m`. See [prompt caching pricing](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) for details.\n\nAllowed values: \"5m\", \"1h\".",
 			InnerField: "ttl",
 		},
 	},
@@ -247,7 +269,7 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "fallback-credit-token.mode",
-			Usage:      "How a failing token affects the retry. `strict` (the default, and the bare-string behavior): a failing redemption is a 400 and the retry is not served. `best_effort`: the retry is served either way — a token-layer failure no longer rejects the request; the retry proceeds at normal price and the outcome is reported on the response's `usage.fallback_credit`. Two failures stay hard in both modes: a malformed token, and combining `fallback_credit_token` with `fallbacks`.",
+			Usage:      "How a failing token affects the retry. `strict` (the default, and the bare-string behavior): a failing redemption is a 400 and the retry is not served. `best_effort`: the retry is served either way — a token-layer failure no longer rejects the request; the retry proceeds at normal price and the outcome is reported on the response's `usage.fallback_credit`. Two failures stay hard in both modes: a malformed token, and combining `fallback_credit_token` with `fallbacks`.\n\nAllowed values: \"strict\", \"best_effort\".",
 			InnerField: "mode",
 		},
 	},
@@ -284,16 +306,17 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 	"output-config": {
 		&requestflag.InnerFlag[*string]{
 			Name:       "output-config.effort",
-			Usage:      "How much effort the model should put into its response. Higher effort levels may result in more thorough analysis but take longer.\n\nValid values are `low`, `medium`, `high`, `xhigh`, or `max`.",
+			Usage:      "How much effort the model should put into its response. Higher effort levels may result in more thorough analysis but take longer.\n\nValid values are `low`, `medium`, `high`, `xhigh`, or `max`.\n\nAllowed values: \"low\", \"medium\", \"high\", \"xhigh\", \"max\".",
 			InnerField: "effort",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "output-config.format",
+			Usage:      "A schema to specify Claude's output format in responses. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
 			InnerField: "format",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "output-config.task-budget",
-			Usage:      "User-configurable total token budget across contexts.",
+			Usage:      "Configuration for token budget tracking across contexts.",
 			InnerField: "task_budget",
 		},
 	},
@@ -309,6 +332,18 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 			InnerField: "type",
 		},
 	},
+	"resumption": {
+		&requestflag.InnerFlag[string]{
+			Name:       "resumption.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
+		},
+		&requestflag.InnerFlag[*string]{
+			Name:       "resumption.token",
+			Usage:      "The token in `stop_details.resumption` of the response that this request continues.",
+			InnerField: "token",
+		},
+	},
 	"thinking": {
 		&requestflag.InnerFlag[string]{
 			Name:       "thinking.type",
@@ -317,7 +352,7 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "thinking.block-binding",
-			Usage:      "Controls for block binding: what happens when a thinking block this\nrequest sends back fails the conversation check. Every field is optional;\nan empty object means every default.",
+			Usage:      "Controls for block binding: what happens when a thinking block this request sends back fails the conversation check. `null`, absent or an empty object means every default.",
 			InnerField: "block_binding",
 		},
 		&requestflag.InnerFlag[int64]{
@@ -327,8 +362,20 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "thinking.display",
-			Usage:      "Controls how thinking content appears in the response. When set to `summarized`, thinking is returned normally. When set to `omitted`, thinking content is redacted but a signature is returned for multi-turn continuity. The default depends on the model; see [Controlling thinking display](https://platform.claude.com/docs/en/build-with-claude/thinking#controlling-thinking-display).",
+			Usage:      "Controls how thinking content appears in the response. When set to `summarized`, thinking is returned normally. When set to `omitted`, thinking content is redacted but a signature is returned for multi-turn continuity. The default depends on the model; see [Controlling thinking display](https://platform.claude.com/docs/en/build-with-claude/thinking#controlling-thinking-display).\n\nAllowed values: \"summarized\", \"omitted\", \"updates\", \"titles\".",
 			InnerField: "display",
+		},
+	},
+	"thread": {
+		&requestflag.InnerFlag[string]{
+			Name:       "thread.type",
+			Usage:      `Allowed values: "create", "continue".`,
+			InnerField: "type",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "thread.previous-message-id",
+			Usage:      "The `id` of the previous response in this Thread.",
+			InnerField: "previous_message_id",
 		},
 	},
 	"tool-choice": {
@@ -363,14 +410,17 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.cache-control",
+			Usage:      "Create a cache control breakpoint at this content block.",
 			InnerField: "cache_control",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.caching",
+			Usage:      "Caching for the advisor's own prompt. When set, each advisor call writes a cache entry at the given TTL so subsequent calls in the same conversation read the stable prefix. When omitted, the advisor prompt is not cached.",
 			InnerField: "caching",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.citations",
+			Usage:      "Citations configuration for fetched documents. Citations are disabled by default.",
 			InnerField: "citations",
 		},
 		&requestflag.InnerFlag[any]{
@@ -379,7 +429,7 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.default-config",
-			Usage:      "Default configuration for tools in an MCP toolset.",
+			Usage:      "Default configuration applied to all tools from this server",
 			InnerField: "default_config",
 		},
 		&requestflag.InnerFlag[bool]{
@@ -438,13 +488,18 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*int64]{
 			Name:       "tool.max-tokens",
-			Usage:      "Bounds the advisor's total output (thinking + text) per call. When the advisor hits this cap, the returned advisor_result or advisor_redacted_result block carries stop_reason='max_tokens', and a truncation note is appended to the advice text the worker model sees (inside the encrypted blob in redacted mode). When set, the server also emits a remaining-tokens budget block in the advisor's prompt so the advisor self-shapes toward the cap. When omitted, the advisor model's default output cap applies and no budget block is emitted.",
+			Usage:      "Bounds the advisor's total output (thinking + text) per call. When the advisor hits this cap, the returned advisor_result or advisor_redacted_result block carries stop_reason='max_tokens', and a truncation note is appended to the advice text the worker model sees (inside the encrypted blob in redacted mode). When set, the API also passes the advisor its remaining-token budget, so the advisor shapes its output toward the cap. When omitted, the advisor model's default output cap applies and the API doesn't pass a budget.",
 			InnerField: "max_tokens",
 		},
 		&requestflag.InnerFlag[*int64]{
 			Name:       "tool.max-uses",
 			Usage:      "Maximum number of times the tool can be used in the API request.",
 			InnerField: "max_uses",
+		},
+		&requestflag.InnerFlag[int64]{
+			Name:       "tool.max-wait-seconds",
+			Usage:      "The longest that one wait may last, in seconds. The model is told this limit. The API does not enforce it, so your code must end the wait.",
+			InnerField: "max_wait_seconds",
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "tool.mcp-server-name",
@@ -463,7 +518,7 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "tool.response-inclusion",
-			Usage:      "How this tool's result blocks appear in the API response when the result was consumed by a completed code_execution call in the same turn. 'full' returns the complete content (default). 'excluded' drops the nested server_tool_use and result block pair entirely. Results from direct calls, or from code_execution calls that paused before completing, are always returned in full so they can be sent back on the next turn.",
+			Usage:      "How this tool's result blocks appear in the API response when the result was consumed by a completed code_execution call in the same turn. 'full' returns the complete content (default). 'excluded' drops the nested server_tool_use and result block pair entirely. Results from direct calls, or from code_execution calls that paused before completing, are always returned in full so they can be sent back on the next turn.\n\nAllowed values: \"full\", \"excluded\".",
 			InnerField: "response_inclusion",
 		},
 		&requestflag.InnerFlag[bool]{
@@ -478,12 +533,12 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "tool.type",
-			Usage:      `Allowed values: "custom", "bash_20241022", "bash_20250124", "code_execution_20250522", "code_execution_20250825", "code_execution_20260120", "code_execution_20260521", "browser_toolset_20260801", "computer_20241022", "memory_20250818", "computer_20250124", "text_editor_20241022", "computer_20251124", "computer_toolset_20260801", "text_editor_20250124", "text_editor_20250429", "text_editor_20250728", "web_search_20250305", "web_fetch_20250910", "web_search_20260209", "web_fetch_20260209", "web_fetch_20260309", "web_search_20260318", "web_fetch_20260318", "advisor_20260301", "tool_search_tool_bm25_20251119", "tool_search_tool_bm25", "tool_search_tool_regex_20251119", "tool_search_tool_regex", "mcp_toolset".`,
+			Usage:      `Allowed values: "custom", "bash_20241022", "bash_20250124", "code_execution_20250522", "code_execution_20250825", "code_execution_20260120", "code_execution_20260521", "browser_toolset_20260801", "computer_20241022", "memory_20250818", "computer_20250124", "text_editor_20241022", "computer_20251124", "computer_toolset_20260801", "text_editor_20250124", "text_editor_20250429", "text_editor_20250728", "web_search_20250305", "web_fetch_20250910", "web_search_20260209", "web_fetch_20260209", "web_fetch_20260309", "web_search_20260318", "web_fetch_20260318", "advisor_20260301", "tool_search_tool_bm25_20251119", "tool_search_tool_bm25", "tool_search_tool_regex_20251119", "tool_search_tool_regex", "mcp_toolset", "wait_20261101".`,
 			InnerField: "type",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.url-sources",
-			Usage:      "Which sources contribute to the set of URLs web fetch may fetch.\n\nEach key is a tagged variant: ``user_input`` is ``all`` or ``none``; the\ntwo tool filters are ``all``, ``none``, ``only`` (only the named tools'\nresults) or ``except`` (every result but the named tools'). A named tool\nmust be declared in this request's ``tools[]``.",
+			Usage:      "Which sources contribute to the set of URLs the tool may fetch. Omitted means every source.",
 			InnerField: "url_sources",
 		},
 		&requestflag.InnerFlag[bool]{
@@ -493,6 +548,7 @@ var betaMessagesCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.user-location",
+			Usage:      "Parameters for the user's location. Used to provide more relevant search results.",
 			InnerField: "user_location",
 		},
 	},
@@ -505,7 +561,7 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 	Flags: []cli.Flag{
 		&requestflag.Flag[[]map[string]any]{
 			Name:     "message",
-			Usage:    "Input messages.\n\nOur models are trained to operate on alternating `user` and `assistant` conversational turns. When creating a new `Message`, you specify the prior conversational turns with the `messages` parameter, and the model then generates the next `Message` in the conversation. Consecutive `user` or `assistant` turns in your request will be combined into a single turn.\n\nEach input message must be an object with a `role` and `content`. You can specify a single `user`-role message, or you can include multiple `user` and `assistant` messages.\n\nIf the final message uses the `assistant` role, the response content will continue immediately from the content in that message. This can be used to constrain part of the model's response. This is called prefill. On models that don't support prefill, creating a message that ends with a partial `assistant` response returns a 400 error. See [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).\n\nExample with a single `user` message:\n\n```json\n[{\"role\": \"user\", \"content\": \"Hello, Claude\"}]\n```\n\nExample with multiple conversational turns:\n\n```json\n[\n  {\"role\": \"user\", \"content\": \"Hello there.\"},\n  {\"role\": \"assistant\", \"content\": \"Hi, I'm Claude. How can I help you?\"},\n  {\"role\": \"user\", \"content\": \"Can you explain LLMs in plain English?\"},\n]\n```\n\nExample with a partially-filled response from Claude, for models that support prefill:\n\n```json\n[\n  {\"role\": \"user\", \"content\": \"What's the Greek name for Sun? (A) Sol (B) Helios (C) Sun\"},\n  {\"role\": \"assistant\", \"content\": \"The best answer is (\"},\n]\n```\n\nEach input message `content` may be either a single `string` or an array of content blocks, where each block has a specific `type`. Using a `string` for `content` is shorthand for an array of one content block of type `\"text\"`. The following input messages are equivalent:\n\n```json\n{\"role\": \"user\", \"content\": \"Hello, Claude\"}\n```\n\n```json\n{\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"Hello, Claude\"}]}\n```\n\nSee [input examples](https://platform.claude.com/docs/en/build-with-claude/working-with-messages).\n\nNote that if you want to include a [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role), you can use the top-level `system` parameter — there is no `\"system\"` role for input messages in the Messages API.\n\nThere is a limit of 100,000 messages in a single request.",
+			Usage:    "Input messages.\n\nOur models are trained to operate on alternating `user` and `assistant` conversational turns. When creating a new `Message`, you specify the prior conversational turns with the `messages` parameter, and the model then generates the next `Message` in the conversation. Consecutive `user` or `assistant` turns in your request will be combined into a single turn.\n\nEach input message must be an object with a `role` and `content`. You can specify a single `user`-role message, or you can include multiple `user` and `assistant` messages.\n\nIf the final message uses the `assistant` role, the response content will continue immediately from the content in that message. This can be used to constrain part of the model's response. This is called prefill. On models that don't support prefill, creating a message that ends with a partial `assistant` response returns a 400 error. See [Prefill not supported](https://platform.claude.com/docs/en/api/errors#prefill-not-supported).\n\nExample with a single `user` message:\n\n```json\n[{\"role\": \"user\", \"content\": \"Hello, Claude\"}]\n```\n\nExample with multiple conversational turns:\n\n```json\n[\n  {\"role\": \"user\", \"content\": \"Hello there.\"},\n  {\"role\": \"assistant\", \"content\": \"Hi, I'm Claude. How can I help you?\"},\n  {\"role\": \"user\", \"content\": \"Can you explain LLMs in plain English?\"},\n]\n```\n\nExample with a partially-filled response from Claude, for models that support prefill:\n\n```json\n[\n  {\"role\": \"user\", \"content\": \"What's the Greek name for Sun? (A) Sol (B) Helios (C) Sun\"},\n  {\"role\": \"assistant\", \"content\": \"The best answer is (\"},\n]\n```\n\nEach input message `content` may be either a single `string` or an array of content blocks, where each block has a specific `type`. Using a `string` for `content` is shorthand for an array of one content block of type `\"text\"`. The following input messages are equivalent:\n\n```json\n{\"role\": \"user\", \"content\": \"Hello, Claude\"}\n```\n\n```json\n{\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"Hello, Claude\"}]}\n```\n\nSee [input examples](https://platform.claude.com/docs/en/build-with-claude/working-with-messages).\n\nNote that if you want to include a [system prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices#give-claude-a-role), you can use the top-level `system` parameter.\n\nThere is a limit of 100,000 messages in a single request.",
 			Required: true,
 			BodyPath: "messages",
 		},
@@ -516,16 +572,23 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 			BodyPath: "model",
 		},
 		&requestflag.Flag[map[string]any]{
+			Name:     "billing-policy",
+			Usage:    "Declares which organization is billed when this body is sent to `/v1/messages`. Accepted here so that you can count the tokens of the exact body you will send, and otherwise ignored: counting tokens bills nobody, so no user profile is required.",
+			BodyPath: "billing_policy",
+		},
+		&requestflag.Flag[map[string]any]{
 			Name:     "cache-control",
+			Usage:    "Top-level cache control automatically applies a cache_control marker to the last cacheable block in the request.",
 			BodyPath: "cache_control",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "compaction",
-			Usage:    "Compact the whole conversation and return a signed `compaction` block,\nalone, that a later request sends back first in `messages`, in place of\nthe messages it summarizes. There is no trigger and no pause flag: sending\nthe parameter compacts, and nothing is sampled after the block.\n\nThe summarization prompt is the server's own unless `instructions` are\ngiven, which then replace it for this request; a value that is empty or\nonly whitespace counts as absent.",
+			Usage:    "Compaction configuration.\n\nWhen set on `POST /v1/messages`, the request is a compaction request: the conversation in `messages` is summarized and the response holds only the resulting `compaction` block (`stop_reason` `\"compaction\"`), which later requests send first in `messages` in place of the messages it summarizes. `POST /v1/messages/count_tokens` accepts this parameter and ignores it: the count it returns is for the conversation in `messages` as sent. Cannot be combined with `context_management`.",
 			BodyPath: "compaction",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "context-management",
+			Usage:    "Context management configuration.\n\nThis allows you to control how Claude manages context across multiple requests, such as whether to clear function results or not.",
 			BodyPath: "context_management",
 		},
 		&requestflag.Flag[[]map[string]any]{
@@ -535,15 +598,22 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "output-config",
+			Usage:    "Configuration options for the model's output, such as the output format.",
 			BodyPath: "output_config",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "output-format",
+			Usage:    "Deprecated: Use `output_config.format` instead. This parameter will be removed in a future release. A schema to specify Claude's output format in responses. `output_config.format` replaces this parameter. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
 			BodyPath: "output_format",
+		},
+		&requestflag.Flag[map[string]any]{
+			Name:     "resumption",
+			Usage:    "Accepted here so that you can count the request that continues a paused turn. The request must match the paused request in the fields that this endpoint accepts. The block that the token stands for is counted. Counting does not use the token up.",
+			BodyPath: "resumption",
 		},
 		&requestflag.Flag[*string]{
 			Name:     "speed",
-			Usage:    "The inference speed mode for this request. `\"fast\"` enables high output-tokens-per-second inference.\n\nSome models require the `fast-mode-2026-02-01` beta header for any `speed` value. See [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for which models.",
+			Usage:    "The inference speed mode for this request. `\"fast\"` enables high output-tokens-per-second inference.\n\nSome models require the `fast-mode-2026-02-01` beta header when `speed` is `\"fast\"`. See [fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) for which models.\n\nAllowed values: \"standard\", \"fast\".",
 			BodyPath: "speed",
 		},
 		&requestflag.Flag[any]{
@@ -573,7 +643,7 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:       "user-profile-id",
-			Usage:      "The user profile ID to attribute this request to. Use when acting on behalf of a party other than your organization. Requires the `user-profiles` beta header.",
+			Usage:      "The user profile ID to attribute this request to. Use when acting on behalf of a party other than your organization.",
 			HeaderPath: "anthropic-user-profile-id",
 		},
 		&requestflag.Flag[string]{
@@ -586,10 +656,6 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 	HideHelpCommand: true,
 }, map[string][]requestflag.HasOuterFlag{
 	"message": {
-		&requestflag.InnerFlag[[]map[string]any]{
-			Name:       "message.content",
-			InnerField: "content",
-		},
 		&requestflag.InnerFlag[string]{
 			Name:       "message.role",
 			Usage:      `Allowed values: "user", "assistant", "system".`,
@@ -597,13 +663,29 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "message.clear-at",
-			Usage:      "How long this system message's text stays in front of the model. `\"never\"` (the default) renders it on every request that includes it. `\"next_user_message\"` renders it only for the user turn it follows: once a later `role: \"user\"` message exists in `messages` the message stays in the array (send it unchanged) but is no longer shown to the model. Only permitted on `role: \"system\"` messages.",
+			Usage:      "How long this system message's text stays in front of the model. `\"never\"` (the default) renders it on every request that includes it. `\"next_user_message\"` renders it only for the user turn it follows: once a later `role: \"user\"` message exists in `messages` the message stays in the array (send it unchanged) but is no longer shown to the model. Only permitted on `role: \"system\"` messages.\n\nAllowed values: \"next_user_message\", \"never\".",
 			InnerField: "clear_at",
+		},
+		&requestflag.InnerFlag[any]{
+			Name:       "message.content",
+			InnerField: "content",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "message.output-config",
 			Usage:      "Per-message output configuration on a role:\"system\" input message.\n\nFields here apply per-turn; ``format`` remains top-level only. An\nempty ``{}`` is accepted on a message that carries content; a message\nwith neither content nor output_config fields is rejected.",
 			InnerField: "output_config",
+		},
+	},
+	"billing-policy": {
+		&requestflag.InnerFlag[string]{
+			Name:       "billing-policy.type",
+			Usage:      `Allowed values: "billing_policy".`,
+			InnerField: "type",
+		},
+		&requestflag.InnerFlag[string]{
+			Name:       "billing-policy.bill-to",
+			Usage:      "Who is billed. `self`, the default, bills your organization, as if `billing_policy` were omitted. `user_profile` bills the customer behind the user profile the request names; if that customer has not linked an Anthropic organization to the profile, or has not allowed your organization to bill it, the request is rejected rather than billed to you.\n\nAllowed values: \"self\", \"user_profile\".",
+			InnerField: "bill_to",
 		},
 	},
 	"cache-control": {
@@ -614,7 +696,7 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "cache-control.ttl",
-			Usage:      "The time-to-live for the cache control breakpoint.\n\nThis may be one the following values:\n- `5m`: 5 minutes\n- `1h`: 1 hour\n\nDefaults to `5m`. See [prompt caching pricing](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) for details.",
+			Usage:      "The time-to-live for the cache control breakpoint.\n\nThis may be one the following values:\n- `5m`: 5 minutes\n- `1h`: 1 hour\n\nDefaults to `5m`. See [prompt caching pricing](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) for details.\n\nAllowed values: \"5m\", \"1h\".",
 			InnerField: "ttl",
 		},
 	},
@@ -663,16 +745,17 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 	"output-config": {
 		&requestflag.InnerFlag[*string]{
 			Name:       "output-config.effort",
-			Usage:      "How much effort the model should put into its response. Higher effort levels may result in more thorough analysis but take longer.\n\nValid values are `low`, `medium`, `high`, `xhigh`, or `max`.",
+			Usage:      "How much effort the model should put into its response. Higher effort levels may result in more thorough analysis but take longer.\n\nValid values are `low`, `medium`, `high`, `xhigh`, or `max`.\n\nAllowed values: \"low\", \"medium\", \"high\", \"xhigh\", \"max\".",
 			InnerField: "effort",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "output-config.format",
+			Usage:      "A schema to specify Claude's output format in responses. See [structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)",
 			InnerField: "format",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "output-config.task-budget",
-			Usage:      "User-configurable total token budget across contexts.",
+			Usage:      "Configuration for token budget tracking across contexts.",
 			InnerField: "task_budget",
 		},
 	},
@@ -688,6 +771,18 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 			InnerField: "type",
 		},
 	},
+	"resumption": {
+		&requestflag.InnerFlag[string]{
+			Name:       "resumption.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
+		},
+		&requestflag.InnerFlag[*string]{
+			Name:       "resumption.token",
+			Usage:      "The token in `stop_details.resumption` of the response that this request continues.",
+			InnerField: "token",
+		},
+	},
 	"thinking": {
 		&requestflag.InnerFlag[string]{
 			Name:       "thinking.type",
@@ -696,7 +791,7 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "thinking.block-binding",
-			Usage:      "Controls for block binding: what happens when a thinking block this\nrequest sends back fails the conversation check. Every field is optional;\nan empty object means every default.",
+			Usage:      "Controls for block binding: what happens when a thinking block this request sends back fails the conversation check. `null`, absent or an empty object means every default.",
 			InnerField: "block_binding",
 		},
 		&requestflag.InnerFlag[int64]{
@@ -706,7 +801,7 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "thinking.display",
-			Usage:      "Controls how thinking content appears in the response. When set to `summarized`, thinking is returned normally. When set to `omitted`, thinking content is redacted but a signature is returned for multi-turn continuity. The default depends on the model; see [Controlling thinking display](https://platform.claude.com/docs/en/build-with-claude/thinking#controlling-thinking-display).",
+			Usage:      "Controls how thinking content appears in the response. When set to `summarized`, thinking is returned normally. When set to `omitted`, thinking content is redacted but a signature is returned for multi-turn continuity. The default depends on the model; see [Controlling thinking display](https://platform.claude.com/docs/en/build-with-claude/thinking#controlling-thinking-display).\n\nAllowed values: \"summarized\", \"omitted\", \"updates\", \"titles\".",
 			InnerField: "display",
 		},
 	},
@@ -742,14 +837,17 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.cache-control",
+			Usage:      "Create a cache control breakpoint at this content block.",
 			InnerField: "cache_control",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.caching",
+			Usage:      "Caching for the advisor's own prompt. When set, each advisor call writes a cache entry at the given TTL so subsequent calls in the same conversation read the stable prefix. When omitted, the advisor prompt is not cached.",
 			InnerField: "caching",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.citations",
+			Usage:      "Citations configuration for fetched documents. Citations are disabled by default.",
 			InnerField: "citations",
 		},
 		&requestflag.InnerFlag[any]{
@@ -758,7 +856,7 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.default-config",
-			Usage:      "Default configuration for tools in an MCP toolset.",
+			Usage:      "Default configuration applied to all tools from this server",
 			InnerField: "default_config",
 		},
 		&requestflag.InnerFlag[bool]{
@@ -817,13 +915,18 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*int64]{
 			Name:       "tool.max-tokens",
-			Usage:      "Bounds the advisor's total output (thinking + text) per call. When the advisor hits this cap, the returned advisor_result or advisor_redacted_result block carries stop_reason='max_tokens', and a truncation note is appended to the advice text the worker model sees (inside the encrypted blob in redacted mode). When set, the server also emits a remaining-tokens budget block in the advisor's prompt so the advisor self-shapes toward the cap. When omitted, the advisor model's default output cap applies and no budget block is emitted.",
+			Usage:      "Bounds the advisor's total output (thinking + text) per call. When the advisor hits this cap, the returned advisor_result or advisor_redacted_result block carries stop_reason='max_tokens', and a truncation note is appended to the advice text the worker model sees (inside the encrypted blob in redacted mode). When set, the API also passes the advisor its remaining-token budget, so the advisor shapes its output toward the cap. When omitted, the advisor model's default output cap applies and the API doesn't pass a budget.",
 			InnerField: "max_tokens",
 		},
 		&requestflag.InnerFlag[*int64]{
 			Name:       "tool.max-uses",
 			Usage:      "Maximum number of times the tool can be used in the API request.",
 			InnerField: "max_uses",
+		},
+		&requestflag.InnerFlag[int64]{
+			Name:       "tool.max-wait-seconds",
+			Usage:      "The longest that one wait may last, in seconds. The model is told this limit. The API does not enforce it, so your code must end the wait.",
+			InnerField: "max_wait_seconds",
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "tool.mcp-server-name",
@@ -842,7 +945,7 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "tool.response-inclusion",
-			Usage:      "How this tool's result blocks appear in the API response when the result was consumed by a completed code_execution call in the same turn. 'full' returns the complete content (default). 'excluded' drops the nested server_tool_use and result block pair entirely. Results from direct calls, or from code_execution calls that paused before completing, are always returned in full so they can be sent back on the next turn.",
+			Usage:      "How this tool's result blocks appear in the API response when the result was consumed by a completed code_execution call in the same turn. 'full' returns the complete content (default). 'excluded' drops the nested server_tool_use and result block pair entirely. Results from direct calls, or from code_execution calls that paused before completing, are always returned in full so they can be sent back on the next turn.\n\nAllowed values: \"full\", \"excluded\".",
 			InnerField: "response_inclusion",
 		},
 		&requestflag.InnerFlag[bool]{
@@ -857,12 +960,12 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "tool.type",
-			Usage:      `Allowed values: "custom", "bash_20241022", "bash_20250124", "code_execution_20250522", "code_execution_20250825", "code_execution_20260120", "code_execution_20260521", "browser_toolset_20260801", "computer_20241022", "memory_20250818", "computer_20250124", "text_editor_20241022", "computer_20251124", "computer_toolset_20260801", "text_editor_20250124", "text_editor_20250429", "text_editor_20250728", "web_search_20250305", "web_fetch_20250910", "web_search_20260209", "web_fetch_20260209", "web_fetch_20260309", "web_search_20260318", "web_fetch_20260318", "advisor_20260301", "tool_search_tool_bm25_20251119", "tool_search_tool_bm25", "tool_search_tool_regex_20251119", "tool_search_tool_regex", "mcp_toolset".`,
+			Usage:      `Allowed values: "custom", "bash_20241022", "bash_20250124", "code_execution_20250522", "code_execution_20250825", "code_execution_20260120", "code_execution_20260521", "browser_toolset_20260801", "computer_20241022", "memory_20250818", "computer_20250124", "text_editor_20241022", "computer_20251124", "computer_toolset_20260801", "text_editor_20250124", "text_editor_20250429", "text_editor_20250728", "web_search_20250305", "web_fetch_20250910", "web_search_20260209", "web_fetch_20260209", "web_fetch_20260309", "web_search_20260318", "web_fetch_20260318", "advisor_20260301", "tool_search_tool_bm25_20251119", "tool_search_tool_bm25", "tool_search_tool_regex_20251119", "tool_search_tool_regex", "mcp_toolset", "wait_20261101".`,
 			InnerField: "type",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.url-sources",
-			Usage:      "Which sources contribute to the set of URLs web fetch may fetch.\n\nEach key is a tagged variant: ``user_input`` is ``all`` or ``none``; the\ntwo tool filters are ``all``, ``none``, ``only`` (only the named tools'\nresults) or ``except`` (every result but the named tools'). A named tool\nmust be declared in this request's ``tools[]``.",
+			Usage:      "Which sources contribute to the set of URLs the tool may fetch. Omitted means every source.",
 			InnerField: "url_sources",
 		},
 		&requestflag.InnerFlag[bool]{
@@ -872,6 +975,7 @@ var betaMessagesCountTokens = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "tool.user-location",
+			Usage:      "Parameters for the user's location. Used to provide more relevant search results.",
 			InnerField: "user_location",
 		},
 	},
@@ -913,6 +1017,7 @@ func handleBetaMessagesCreate(ctx context.Context, cmd *cli.Command) error {
 			RawOutput:      cmd.Root().Bool("raw-output"),
 			Title:          "beta:messages create",
 			Transform:      transform,
+			stream:         true,
 		})
 	} else {
 		var res []byte

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/base64"
 	"io"
 	"os"
@@ -9,6 +10,10 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v3"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
 )
 
 func TestIsUTF8TextFile(t *testing.T) {
@@ -235,7 +240,8 @@ func TestEmbedFiles(t *testing.T) {
 		t.Run(tt.name+" io.Reader", func(t *testing.T) {
 			t.Parallel()
 
-			_, err := embedFiles(tt.input, EmbedIOReader, nil)
+			got, err := embedFiles(tt.input, EmbedIOReader, nil)
+			t.Cleanup(func() { closeFiles(got) })
 			if tt.wantErr {
 				require.Error(t, err)
 			} else {
@@ -379,6 +385,66 @@ func TestEmbedFilesUploadMetadata(t *testing.T) {
 			require.Equal(t, upload.ContentType(), tc.wantContentType)
 			require.NoError(t, upload.Close())
 		})
+	}
+}
+
+func TestFlagOptionsLeavesStdinToFlags(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		bodyType BodyContentType
+	}{
+		{"file", []string{"--file", "-"}, MultipartFormEncoded},
+		{"text", []string{"--text", "@-"}, ApplicationJSON},
+		{"nested text", []string{"--object", "{items: [{text: '@file://-'}]}"}, ApplicationJSON},
+		{"query", []string{"--query", "@data://-"}, ApplicationJSON},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "stdin")
+			require.NoError(t, os.WriteFile(path, []byte("not a request body"), 0644))
+			stdin, err := os.Open(path)
+			require.NoError(t, err)
+			defer stdin.Close()
+			original := os.Stdin
+			os.Stdin = stdin
+			defer func() { os.Stdin = original }()
+
+			cmd := &cli.Command{
+				Flags: []cli.Flag{
+					&requestflag.Flag[string]{Name: "file", BodyPath: "file", FileInput: true},
+					&requestflag.Flag[string]{Name: "text", BodyPath: "text"},
+					&requestflag.Flag[map[string]any]{Name: "object", BodyPath: "object"},
+					&requestflag.Flag[string]{Name: "query", QueryPath: "query"},
+				},
+				Action: func(_ context.Context, cmd *cli.Command) error {
+					_, err := flagOptions(cmd, apiquery.NestedQueryFormatBrackets, apiquery.ArrayQueryFormatComma, tt.bodyType, false)
+					return err
+				},
+			}
+			require.NoError(t, cmd.Run(t.Context(), append([]string{"test"}, tt.args...)))
+
+			left, err := io.ReadAll(stdin)
+			require.NoError(t, err)
+			require.Empty(t, left)
+		})
+	}
+}
+
+// closeFiles closes the files in what embedFiles returned. On Windows, an open file can't be deleted.
+func closeFiles(embedded any) {
+	switch embedded := embedded.(type) {
+	case io.Closer:
+		embedded.Close()
+	case map[string]any:
+		for _, value := range embedded {
+			closeFiles(value)
+		}
+	case []any:
+		for _, value := range embedded {
+			closeFiles(value)
+		}
 	}
 }
 

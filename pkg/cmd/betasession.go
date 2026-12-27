@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -30,8 +30,13 @@ var betaSessionsCreate = requestflag.WithInnerFlags(cli.Command{
 			BodyPath: "environment_id",
 		},
 		&requestflag.Flag[map[string]any]{
+			Name:     "async-tools",
+			Usage:    "Whether the agent can keep working and respond to messages while its tool calls run. Defaults to disabled. Supported on select models; with `enabled`, session creation fails with an error if the model does not support async tools.",
+			BodyPath: "async_tools",
+		},
+		&requestflag.Flag[map[string]any]{
 			Name:     "budget",
-			Usage:    "A hard spend ceiling. The session stops issuing new model requests once the tracked list cost reaches `max_list_cost`.",
+			Usage:    "Enforced spend ceiling for the session. Omit to create an uncapped session. Every model the session can run — the agent's model and each callable agent's model — must have a public list price, or the request is rejected with reason `model_not_budgetable`.",
 			BodyPath: "budget",
 		},
 		&requestflag.Flag[[]map[string]any]{
@@ -115,10 +120,17 @@ var betaSessionsCreate = requestflag.WithInnerFlags(cli.Command{
 			InnerField: "version",
 		},
 	},
+	"async-tools": {
+		&requestflag.InnerFlag[string]{
+			Name:       "async-tools.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
+		},
+	},
 	"budget": {
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "budget.max-list-cost",
-			Usage:      "A monetary amount in a specific currency.",
+			Usage:      "Maximum list cost the session may accrue. List price is used regardless of any negotiated discount, so the cap fires at or before the actual charge.",
 			InnerField: "max_list_cost",
 		},
 		&requestflag.InnerFlag[string]{
@@ -162,7 +174,7 @@ var betaSessionsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "resource.access",
-			Usage:      "Access mode for the mounted store. Defaults to read_write. read_only mounts the store as a read-only filesystem.",
+			Usage:      "Access mode for the mounted store. Defaults to read_write. read_only mounts the store as a read-only filesystem.\n\nAllowed values: \"read_write\", \"read_only\".",
 			InnerField: "access",
 		},
 		&requestflag.InnerFlag[string]{
@@ -241,12 +253,12 @@ var betaSessionsUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "agent",
-			Usage:    "Mid-session agent configuration update. Only `tools` and `mcp_servers` are updatable. Full replacement: the provided array becomes the new value. To preserve existing entries, GET the session, modify the array, and POST it back.",
+			Usage:    "Agent configuration update. Only `tools` and `mcp_servers` are updatable mid-session. Only valid for sessions created from an agent or deployment reference. The session must not be running.",
 			BodyPath: "agent",
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "budget",
-			Usage:    "A hard spend ceiling. The session stops issuing new model requests once the tracked list cost reaches `max_list_cost`.",
+			Usage:    "Enforced spend ceiling for the session. Set an object to replace the budget of a session that was created with one, or `null` to remove it; omit to preserve. A budget cannot be added to a session created without one (rejected with reason `budget_create_only`), and a removed budget cannot be re-added. Allowed in any non-terminated status. Lowering `max_list_cost` to at or below the session's consumed list cost is rejected with reason `budget_not_raised`, and every model the session can run must have a public list price or the request is rejected with reason `model_not_budgetable`.",
 			BodyPath: "budget",
 		},
 		&requestflag.Flag[map[string]any]{
@@ -293,7 +305,7 @@ var betaSessionsUpdate = requestflag.WithInnerFlags(cli.Command{
 	"budget": {
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "budget.max-list-cost",
-			Usage:      "A monetary amount in a specific currency.",
+			Usage:      "Maximum list cost the session may accrue. List price is used regardless of any negotiated discount, so the cap fires at or before the actual charge.",
 			InnerField: "max_list_cost",
 		},
 		&requestflag.InnerFlag[string]{
@@ -361,7 +373,7 @@ var betaSessionsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "order",
-			Usage:     "Sort direction for results, ordered by `created_at`. Defaults to `desc` (newest first).",
+			Usage:     "Sort direction for results, ordered by `created_at`. Defaults to `desc` (newest first).\n\nAllowed values: \"asc\", \"desc\".",
 			QueryPath: "order",
 		},
 		&requestflag.Flag[string]{
@@ -371,7 +383,7 @@ var betaSessionsList = cli.Command{
 		},
 		&requestflag.Flag[[]string]{
 			Name:      "status",
-			Usage:     "Filter by session status. Repeat the parameter to match any of multiple statuses.",
+			Usage:     "Filter by session status. Repeat the parameter to match any of multiple statuses.\n\n- `rescheduling` - Transient error occurred, retrying automatically.\n- `running` - Agent is actively executing.\n- `idle` - Agent is waiting for input, including user messages or tool confirmations. Sessions start in idle.\n- `terminated` - Session has ended, either due to an error or completion.",
 			QueryPath: "statuses",
 		},
 		&requestflag.Flag[[]string]{

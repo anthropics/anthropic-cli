@@ -1,6 +1,6 @@
 // Package claude teaches the core reconciler about the Claude Developer
-// Platform: which resources exist, what their files look like, which fields
-// the server owns, and how to talk to the API.
+// Platform: which resources exist, what their files look like, how their fields
+// behave, and how to talk to the API.
 //
 // Everything Claude-specific in `ant apply` lives here. The core package holds
 // the reconciler itself and does not import this one, so a hand-written fact
@@ -11,12 +11,11 @@ package claude
 import (
 	"maps"
 
-	"github.com/anthropics/anthropic-cli/internal/apischema"
-	"github.com/anthropics/anthropic-cli/internal/declarative/core"
+	"github.com/anthropics/anthropic-cli/v2/internal/apischema"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
 )
 
-// The kinds `ant apply` manages. Each is the `type` of its API resource, by
-// which fromAPI finds its rows.
+// The kinds `ant apply` manages. Each is the `type` of its API resource.
 const (
 	KindSkill       core.Kind = "skill"
 	KindEnvironment core.Kind = "environment"
@@ -49,7 +48,36 @@ var (
 	metadata = core.Fields{
 		"metadata": {Metadata: true},
 	}
+	// agentFields are what an agent has on every platform.
+	agentFields = core.Fields{
+		// `model: x` is accepted, but read back as `{id: x, speed: …}`.
+		"model":       {Shorthand: "id", Summary: true},
+		"description": {Clearable: true},
+		"system":      {Clearable: true},
+		// This list and mcp_servers also take `- ./path.yml` entries, for tool
+		// specs a framework generates rather than a person types.
+		"tools":      {Clearable: true, MatchBy: []string{"name", "type"}, Include: true},
+		"multiagent": {Clearable: true},
+	}
 )
+
+// updatedAt is the stamp of every kind whose updated_at moves when it is edited.
+func updatedAt(remote map[string]any) string {
+	at, _ := remote["updated_at"].(string)
+	return at
+}
+
+// agentVersion is an agent's stamp. The API mints a new version on every edit
+// and none for a request that changes nothing, and lockfiles written before
+// stamps were recorded already hold it.
+func agentVersion(remote map[string]any) string {
+	return core.FormatVersion(remote["version"])
+}
+
+// skillVersion is a skill's stamp: the API mints a new version per upload.
+func skillVersion(remote map[string]any) string {
+	return core.FormatVersion(remote["latest_version_id"])
+}
 
 // with merges field sets into one; a later set wins on a shared path.
 func with(sets ...core.Fields) core.Fields {
@@ -60,27 +88,35 @@ func with(sets ...core.Fields) core.Fields {
 	return out
 }
 
-// fromAPI overwrites Computed, WriteOnly and Ref on every path apischema has
-// for the kind.
-func fromAPI(kind core.Kind, byHand core.Fields) core.Fields {
-	for _, resource := range apischema.Resources {
-		if resource.Type != string(kind) {
-			continue
-		}
-		for _, f := range resource.Fields {
-			field := byHand[f.Path]
-			field.Computed = f.InResponse && !f.InCreate
-			field.WriteOnly = f.InCreate && !f.InResponse
-			field.Ref = reference(f)
-			byHand[f.Path] = field
-		}
+// kindByResource maps a key of apischema.Resources to the kind it describes.
+// Two resources can share a `type`, so only the key says which one is meant.
+var kindByResource = map[string]core.Kind{
+	"beta.skills":        KindSkill,
+	"beta.environments":  KindEnvironment,
+	"beta.memory_stores": KindMemoryStore,
+	"beta.vaults":        KindVault,
+	"beta.agents":        KindAgent,
+	"beta.deployments":   KindDeployment,
+
+	"beta.bedrock.memory_stores": KindMemoryStore,
+	"beta.bedrock.agents":        KindAgent,
+}
+
+// fromAPI overwrites WriteOnly and Ref on every path apischema has
+// for the resource.
+func fromAPI(resource string, byHand core.Fields) core.Fields {
+	for _, f := range apischema.Resources[resource].Fields {
+		field := byHand[f.Path]
+		field.WriteOnly = f.InCreate && !f.InResponse
+		field.Ref = reference(f)
+		byHand[f.Path] = field
 	}
 	return byHand
 }
 
 func reference(f apischema.Field) *core.Ref {
 	for _, r := range f.References {
-		resource, ok := apischema.Resources[r.Resource]
+		kind, ok := kindByResource[r.Resource]
 		// A path names a skill of the user's own, never one of Anthropic's.
 		if !ok || r.Type == "anthropic" {
 			continue
@@ -89,7 +125,7 @@ func reference(f apischema.Field) *core.Ref {
 		if r.IDField != "" {
 			as = core.EncodeObject(r.Type, r.IDField)
 		}
-		return &core.Ref{To: []core.Kind{core.Kind(resource.Type)}, List: f.List, As: as}
+		return &core.Ref{To: []core.Kind{kind}, List: f.List, As: as}
 	}
 	return nil
 }
@@ -110,8 +146,10 @@ func Registry() *core.Registry {
 			// A skill's content is its files; the server derives name and
 			// description from SKILL.md and mints a version per upload.
 			VersionField: "latest_version_id",
+			Stamp:        skillVersion,
+			StampName:    "latest_version_id",
 			Destroy:      byDeleting,
-			Fields: fromAPI(KindSkill, core.Fields{
+			Fields: fromAPI("beta.skills", core.Fields{
 				// Skills have no update endpoint and a version upload carries
 				// only files, so a title change cannot be applied at all; and
 				// the `name` in SKILL.md is the skill's identity, which a new
@@ -121,22 +159,26 @@ func Registry() *core.Registry {
 			}),
 		},
 		core.KindSpec{
-			Kind:     KindEnvironment,
-			IDPrefix: "env",
-			Destroy:  byArchiving,
-			Build:    build(prose{field: "description"}),
-			Fields: fromAPI(KindEnvironment, with(named, archivable, metadata, core.Fields{
+			Kind:      KindEnvironment,
+			IDPrefix:  "env",
+			Stamp:     updatedAt,
+			StampName: "updated_at",
+			Destroy:   byArchiving,
+			Build:     build(prose{field: "description"}),
+			Fields: fromAPI("beta.environments", with(named, archivable, metadata, core.Fields{
 				"description": {Clearable: true},
 			})),
 		},
 		core.KindSpec{
 			// The store is the container; the memories inside it are the
 			// agent's runtime data and are never read, diffed or removed here.
-			Kind:     KindMemoryStore,
-			IDPrefix: "memstore",
-			Destroy:  byArchiving,
-			Build:    build(prose{field: "description"}),
-			Fields: fromAPI(KindMemoryStore, with(named, archivable, metadata, core.Fields{
+			Kind:      KindMemoryStore,
+			IDPrefix:  "memstore",
+			Stamp:     updatedAt,
+			StampName: "updated_at",
+			Destroy:   byArchiving,
+			Build:     build(prose{field: "description"}),
+			Fields: fromAPI("beta.memory_stores", with(named, archivable, metadata, core.Fields{
 				// Rendered into the system prompt of every session the store is
 				// attached to, so it is worth showing in the plan.
 				"description": {Clearable: true, Summary: true},
@@ -146,11 +188,13 @@ func Registry() *core.Registry {
 			// The vault is the container; the credentials inside it are added by
 			// whoever owns the secrets and are never read or diffed here. Archiving
 			// is the exception to the note on byArchiving: it purges their secrets.
-			Kind:     KindVault,
-			IDPrefix: "vlt",
-			Destroy:  byArchiving,
-			Build:    buildVault,
-			Fields: fromAPI(KindVault, with(archivable, metadata, core.Fields{
+			Kind:      KindVault,
+			IDPrefix:  "vlt",
+			Stamp:     updatedAt,
+			StampName: "updated_at",
+			Destroy:   byArchiving,
+			Build:     buildVault,
+			Fields: fromAPI("beta.vaults", with(archivable, metadata, core.Fields{
 				// A vault has no `name`; this is what the API calls it.
 				"display_name": {Summary: true},
 			})),
@@ -161,29 +205,24 @@ func Registry() *core.Registry {
 			VersionField:       "version",
 			VersionIsInt:       true,
 			UpdateNeedsVersion: true,
+			Stamp:              agentVersion,
+			StampName:          "version",
 			Destroy:            byArchiving,
 			Build:              build(prose{field: "system"}),
-			Fields: fromAPI(KindAgent, with(named, archivable, metadata, core.Fields{
-				// `model: x` is accepted, but read back as `{id: x, speed: …}`.
-				"model":       {Shorthand: "id", Summary: true},
-				"description": {Clearable: true},
-				"system":      {Clearable: true},
-				// A plan pairs list elements up before diffing them; these are
-				// the members that say which element is which. Both lists also
-				// take `- ./path.yml` entries spliced in from a data file, for
-				// tool specs a framework generates rather than a person types.
-				"tools":       {Clearable: true, MatchBy: []string{"name", "type"}, Include: true},
+			Fields: fromAPI("beta.agents", with(named, archivable, metadata, agentFields, core.Fields{
 				"mcp_servers": {Clearable: true, MatchBy: []string{"name", "url"}, Include: true},
-				"multiagent":  {Clearable: true},
 				"skills":      {Clearable: true, MatchBy: []string{"skill_id"}},
 			})),
 		},
 		core.KindSpec{
-			Kind:     KindDeployment,
-			IDPrefix: "depl",
-			Destroy:  byArchiving,
-			Build:    build(firstMessage),
-			Fields: fromAPI(KindDeployment, with(named, archivable, metadata, core.Fields{
+			Kind:      KindDeployment,
+			IDPrefix:  "depl",
+			Stamp:     updatedAt,
+			StampName: "updated_at",
+			StampHint: "pausing or unpausing a deployment also moves its updated_at",
+			Destroy:   byArchiving,
+			Build:     build(firstMessage),
+			Fields: fromAPI("beta.deployments", with(named, archivable, metadata, core.Fields{
 				"description": {Clearable: true},
 				// A mixed list: files and repositories are written as the API
 				// takes them and pass through; a memory store may be a path to

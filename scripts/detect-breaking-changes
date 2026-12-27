@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# Mark the necessary Go modules as private to avoid Go's proxy
+export GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/anthropics/anthropic-sdk-go/v2,github.com/anthropics/*"
+
+BASE=${1:?usage: scripts/detect-breaking-changes COMMIT}
+
+echo "==> Detecting breaking changes"
+
+DIR=$(mktemp -d)
+trap 'rm -rf "$DIR"' EXIT
+mkdir "$DIR/old"
+git archive "$BASE" | tar -x -C "$DIR/old"
+rm -rf "$DIR/old/scripts/commands"
+cp -R scripts/commands "$DIR/old/scripts/commands"
+
+build() {
+    # Unoptimized code compiles sooner.
+    go build -C "$1" -gcflags='all=-N -l' -o "$2" ./scripts/commands
+}
+
+build . "$DIR/commands"
+if ! build "$DIR/old" "$DIR/old-commands"; then
+    # Between releases a commit can need a newer Go SDK than its go.mod names, so it gets the one that is linked here.
+    LINKED=$(go list -m -f '{{with .Replace}}{{.Path}}{{with .Version}}@{{.}}{{end}}{{end}}' github.com/anthropics/anthropic-sdk-go/v2)
+    if [ -z "$LINKED" ] || ! "$DIR/old/scripts/link" "$LINKED" || ! build "$DIR/old" "$DIR/old-commands"; then
+        echo "$BASE doesn't build, so there is nothing to compare with. The errors are above." >&2
+        exit 1
+    fi
+fi
+
+"$DIR/old-commands" | "$DIR/commands" compare

@@ -10,9 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/anthropics/anthropic-cli/internal/autocomplete"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	docs "github.com/urfave/cli-docs/v3"
+	"github.com/anthropics/anthropic-cli/v2/internal/autocomplete"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
 	"github.com/urfave/cli/v3"
 )
 
@@ -20,6 +19,14 @@ var (
 	Command            *cli.Command
 	CommandErrorBuffer bytes.Buffer
 )
+
+var environmentVariables = map[string]string{
+	"ANTHROPIC_API_KEY":    "A credential for API requests",
+	"ANTHROPIC_AUTH_TOKEN": "A credential for API requests",
+	"FORCE_COLOR":          "Color the output, even when it is piped. 0 or false turns color off. Overrides every other color setting",
+	"NO_COLOR":             "Do not color the output",
+	"PAGER":                "The program that pages long output (default: less)",
+}
 
 func init() {
 	Command = &cli.Command{
@@ -76,13 +83,15 @@ func init() {
 				Aliases: []string{"r"},
 				Usage:   "If the result is a string, print it without JSON quotes. This can be useful for making output transforms talk to non-JSON-based systems.",
 			},
-			&requestflag.Flag[string]{
-				Name:    "api-key",
-				Sources: cli.EnvVars("ANTHROPIC_API_KEY"),
-			},
-			&requestflag.Flag[string]{
-				Name:    "auth-token",
-				Sources: cli.EnvVars("ANTHROPIC_AUTH_TOKEN"),
+			&cli.BoolWithInverseFlag{
+				Name:        "color",
+				Usage:       "Color the output, even when it is piped. --no-color turns color off",
+				HideDefault: true,
+				Action: func(context.Context, *cli.Command, bool) error {
+					// init chose the profile before the flags were parsed.
+					setLipGlossColorProfile()
+					return nil
+				},
 			},
 			&requestflag.Flag[string]{
 				Name:    "webhook-key",
@@ -90,14 +99,6 @@ func init() {
 			},
 		},
 		Commands: []*cli.Command{
-			{
-				Name:     "completions",
-				Category: "API RESOURCE",
-				Suggest:  true,
-				Commands: []*cli.Command{
-					&completionsCreate,
-				},
-			},
 			{
 				Name:     "messages",
 				Category: "API RESOURCE",
@@ -161,6 +162,26 @@ func init() {
 					&skillsVersionsRetrieve,
 					&skillsVersionsList,
 					&skillsVersionsDelete,
+				},
+			},
+			{
+				Name:     "user-profiles",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&userProfilesCreate,
+					&userProfilesRetrieve,
+					&userProfilesUpdate,
+					&userProfilesList,
+					&userProfilesDelete,
+				},
+			},
+			{
+				Name:     "user-profiles:action-urls",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&userProfilesActionURLsCreate,
 				},
 			},
 			{
@@ -289,6 +310,7 @@ func init() {
 				Category: "API RESOURCE",
 				Suggest:  true,
 				Commands: []*cli.Command{
+					&organizationWorkspacesRateLimitsUpdate,
 					&organizationWorkspacesRateLimitsList,
 				},
 			},
@@ -331,6 +353,204 @@ func init() {
 				Commands: []*cli.Command{
 					&organizationComplianceSettingsRetrieve,
 					&organizationComplianceSettingsUpdate,
+				},
+			},
+			{
+				Name:     "organization:analytics:summaries",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAnalyticsSummariesList,
+				},
+			},
+			{
+				Name:     "organization:analytics:users",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAnalyticsUsersList,
+				},
+			},
+			{
+				Name:     "organization:analytics:apps:chat:projects",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAnalyticsAppsChatProjectsList,
+				},
+			},
+			{
+				Name:     "organization:analytics:connectors",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAnalyticsConnectorsList,
+				},
+			},
+			{
+				Name:     "organization:analytics:plugins",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAnalyticsPluginsList,
+				},
+			},
+			{
+				Name:     "organization:analytics:skills",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAnalyticsSkillsList,
+				},
+			},
+			{
+				Name:     "organization:analytics:artifacts",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAnalyticsArtifactsList,
+				},
+			},
+			{
+				Name:     "organization:spend-limits:effective",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationSpendLimitsEffectiveList,
+				},
+			},
+			{
+				Name:     "organization:spend-limits:increase-requests",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationSpendLimitsIncreaseRequestsRetrieve,
+					&organizationSpendLimitsIncreaseRequestsList,
+					&organizationSpendLimitsIncreaseRequestsApprove,
+					&organizationSpendLimitsIncreaseRequestsDeny,
+				},
+			},
+			{
+				Name:     "organization:rbac-groups",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationRBACGroupsCreate,
+					&organizationRBACGroupsRetrieve,
+					&organizationRBACGroupsUpdate,
+					&organizationRBACGroupsList,
+					&organizationRBACGroupsDelete,
+				},
+			},
+			{
+				Name:     "organization:rbac-groups:members",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationRBACGroupsMembersList,
+					&organizationRBACGroupsMembersAdd,
+					&organizationRBACGroupsMembersRemove,
+				},
+			},
+			{
+				Name:     "organization:rbac-roles",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationRBACRolesRetrieve,
+					&organizationRBACRolesList,
+				},
+			},
+			{
+				Name:     "organization:rbac-roles:permissions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationRBACRolesPermissionsList,
+				},
+			},
+			{
+				Name:     "organization:plugins",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsCreate,
+					&organizationPluginsRetrieve,
+					&organizationPluginsUpdate,
+					&organizationPluginsList,
+					&organizationPluginsDelete,
+				},
+			},
+			{
+				Name:     "organization:plugins:versions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsVersionsCreate,
+					&organizationPluginsVersionsRetrieve,
+					&organizationPluginsVersionsList,
+					&organizationPluginsVersionsDownload,
+				},
+			},
+			{
+				Name:     "organization:plugins:installation-settings",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsInstallationSettingsUpdate,
+					&organizationPluginsInstallationSettingsList,
+					&organizationPluginsInstallationSettingsRemove,
+				},
+			},
+			{
+				Name:     "organization:plugins:shares",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginsSharesList,
+				},
+			},
+			{
+				Name:     "organization:plugin-marketplaces",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationPluginMarketplacesRetrieve,
+					&organizationPluginMarketplacesUpdate,
+					&organizationPluginMarketplacesList,
+					&organizationPluginMarketplacesValidateArchive,
+					&organizationPluginMarketplacesValidateRepository,
+				},
+			},
+			{
+				Name:     "organization:telemetry-destinations",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationTelemetryDestinationsCreate,
+					&organizationTelemetryDestinationsRetrieve,
+					&organizationTelemetryDestinationsUpdate,
+					&organizationTelemetryDestinationsList,
+					&organizationTelemetryDestinationsDelete,
+					&organizationTelemetryDestinationsTest,
+				},
+			},
+			{
+				Name:     "organization:telemetry-destinations:workspaces",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationTelemetryDestinationsWorkspacesList,
+					&organizationTelemetryDestinationsWorkspacesAdd,
+					&organizationTelemetryDestinationsWorkspacesRemove,
+				},
+			},
+			{
+				Name:     "organization:academy:enrollments",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&organizationAcademyEnrollmentsList,
 				},
 			},
 			{
@@ -596,10 +816,38 @@ func init() {
 					&betaUserProfilesRetrieve,
 					&betaUserProfilesUpdate,
 					&betaUserProfilesList,
+					&betaUserProfilesDelete,
 					&betaUserProfilesCreateEnrollmentURL,
 				},
 			},
 			&workerCommand,
+			{
+				Name:     "beta:user-profiles:action-urls",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaUserProfilesActionURLsCreate,
+				},
+			},
+			{
+				Name:     "beta:user-profiles:eligibility-lists",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaUserProfilesEligibilityListsRetrieve,
+					&betaUserProfilesEligibilityListsList,
+					&betaUserProfilesEligibilityListsDownload,
+				},
+			},
+			{
+				Name:     "beta:user-profiles:providers:google:data-controls",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaUserProfilesProvidersGoogleDataControlsRetrieve,
+					&betaUserProfilesProvidersGoogleDataControlsUpdate,
+				},
+			},
 			{
 				Name:     "beta:dreams",
 				Category: "API RESOURCE",
@@ -634,6 +882,32 @@ func init() {
 					&betaTunnelsCertificatesRetrieve,
 					&betaTunnelsCertificatesList,
 					&betaTunnelsCertificatesArchive,
+				},
+			},
+			{
+				Name:     "beta:compliance:review:cases",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaComplianceReviewCasesRetrieve,
+					&betaComplianceReviewCasesList,
+					&betaComplianceReviewCasesRespond,
+				},
+			},
+			{
+				Name:     "beta:compliance:review:notices",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaComplianceReviewNoticesList,
+				},
+			},
+			{
+				Name:     "beta:compliance:review:items",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaComplianceReviewItemsRetrieve,
 				},
 			},
 			{
@@ -735,6 +1009,28 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:external-storage",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationExternalStorageCreate,
+					&betaOrganizationExternalStorageRetrieve,
+					&betaOrganizationExternalStorageUpdate,
+					&betaOrganizationExternalStorageList,
+					&betaOrganizationExternalStorageDelete,
+					&betaOrganizationExternalStorageActivate,
+				},
+			},
+			{
+				Name:     "beta:organization:providers:google:projects:data-controls",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationProvidersGoogleProjectsDataControlsRetrieve,
+					&betaOrganizationProvidersGoogleProjectsDataControlsUpdate,
+				},
+			},
+			{
 				Name:     "beta:organization:users",
 				Category: "API RESOURCE",
 				Suggest:  true,
@@ -743,6 +1039,7 @@ func init() {
 					&betaOrganizationUsersUpdate,
 					&betaOrganizationUsersList,
 					&betaOrganizationUsersRemove,
+					&betaOrganizationUsersSignOut,
 				},
 			},
 			{
@@ -762,6 +1059,7 @@ func init() {
 				Category: "API RESOURCE",
 				Suggest:  true,
 				Commands: []*cli.Command{
+					&betaOrganizationWorkspacesRateLimitsUpdate,
 					&betaOrganizationWorkspacesRateLimitsList,
 				},
 			},
@@ -807,6 +1105,15 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:ip-allowlist",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationIPAllowlistRetrieve,
+					&betaOrganizationIPAllowlistUpdate,
+				},
+			},
+			{
 				Name:     "beta:organization:analytics:summaries",
 				Category: "API RESOURCE",
 				Suggest:  true,
@@ -828,6 +1135,14 @@ func init() {
 				Suggest:  true,
 				Commands: []*cli.Command{
 					&betaOrganizationAnalyticsAppsChatProjectsList,
+				},
+			},
+			{
+				Name:     "beta:organization:analytics:projects",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAnalyticsProjectsList,
 				},
 			},
 			{
@@ -860,6 +1175,22 @@ func init() {
 				Suggest:  true,
 				Commands: []*cli.Command{
 					&betaOrganizationAnalyticsArtifactsList,
+				},
+			},
+			{
+				Name:     "beta:organization:analytics:usage",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAnalyticsUsageList,
+				},
+			},
+			{
+				Name:     "beta:organization:analytics:cost",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAnalyticsCostList,
 				},
 			},
 			{
@@ -991,9 +1322,9 @@ func init() {
 				Category: "API RESOURCE",
 				Suggest:  true,
 				Commands: []*cli.Command{
+					&betaOrganizationPluginsInstallationSettingsUpdate,
 					&betaOrganizationPluginsInstallationSettingsList,
 					&betaOrganizationPluginsInstallationSettingsRemove,
-					&betaOrganizationPluginsInstallationSettingsSet,
 				},
 			},
 			{
@@ -1014,6 +1345,61 @@ func init() {
 					&betaOrganizationPluginMarketplacesList,
 					&betaOrganizationPluginMarketplacesValidateArchive,
 					&betaOrganizationPluginMarketplacesValidateRepository,
+				},
+			},
+			{
+				Name:     "beta:organization:academy:enrollments",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAcademyEnrollmentsList,
+				},
+			},
+			{
+				Name:     "beta:organization:connectors",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorsRetrieve,
+					&betaOrganizationConnectorsList,
+				},
+			},
+			{
+				Name:     "beta:organization:connectors:rbac-roles",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorsRBACRolesList,
+				},
+			},
+			{
+				Name:     "beta:organization:connector-requests",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorRequestsRetrieve,
+					&betaOrganizationConnectorRequestsList,
+					&betaOrganizationConnectorRequestsApprove,
+					&betaOrganizationConnectorRequestsDeny,
+				},
+			},
+			{
+				Name:     "beta:organization:connector-requests:requesters",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorRequestsRequestersList,
+				},
+			},
+			{
+				Name:     "beta:organization:connector-request-blocks",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationConnectorRequestBlocksRetrieve,
+					&betaOrganizationConnectorRequestBlocksList,
+					&betaOrganizationConnectorRequestBlocksDelete,
+					&betaOrganizationConnectorRequestBlocksSet,
 				},
 			},
 			{
@@ -1040,6 +1426,258 @@ func init() {
 				},
 			},
 			{
+				Name:     "beta:organization:webhooks",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationWebhooksCreate,
+					&betaOrganizationWebhooksRetrieve,
+					&betaOrganizationWebhooksUpdate,
+					&betaOrganizationWebhooksList,
+					&betaOrganizationWebhooksDelete,
+					&betaOrganizationWebhooksRegenerateSigningSecret,
+				},
+			},
+			{
+				Name:     "beta:organization:apps:project-tag-keys",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAppsProjectTagKeysRetrieve,
+					&betaOrganizationAppsProjectTagKeysList,
+				},
+			},
+			{
+				Name:     "beta:organization:apps:project-tag-keys:values",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAppsProjectTagKeysValuesCreate,
+					&betaOrganizationAppsProjectTagKeysValuesList,
+				},
+			},
+			{
+				Name:     "beta:organization:apps:projects:tags",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationAppsProjectsTagsRetrieve,
+					&betaOrganizationAppsProjectsTagsUpdate,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-code:managed-settings:configuration",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeCodeManagedSettingsConfigurationRetrieve,
+					&betaOrganizationClaudeCodeManagedSettingsConfigurationUpdate,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-code:managed-settings:rbac-groups",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeCodeManagedSettingsRBACGroupsRetrieve,
+					&betaOrganizationClaudeCodeManagedSettingsRBACGroupsList,
+					&betaOrganizationClaudeCodeManagedSettingsRBACGroupsDelete,
+					&betaOrganizationClaudeCodeManagedSettingsRBACGroupsSet,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-code:managed-settings:rbac-group-default",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeCodeManagedSettingsRBACGroupDefaultRetrieve,
+					&betaOrganizationClaudeCodeManagedSettingsRBACGroupDefaultUpdate,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:slack-channels",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagSlackChannelsCreate,
+					&betaOrganizationClaudeTagSlackChannelsRetrieve,
+					&betaOrganizationClaudeTagSlackChannelsUpdate,
+					&betaOrganizationClaudeTagSlackChannelsList,
+					&betaOrganizationClaudeTagSlackChannelsDelete,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:slack-workspaces",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagSlackWorkspacesRetrieve,
+					&betaOrganizationClaudeTagSlackWorkspacesUpdate,
+					&betaOrganizationClaudeTagSlackWorkspacesList,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:bundles",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesCreate,
+					&betaOrganizationClaudeTagBundlesRetrieve,
+					&betaOrganizationClaudeTagBundlesUpdate,
+					&betaOrganizationClaudeTagBundlesList,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:bundles:plugins",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesPluginsRetrieve,
+					&betaOrganizationClaudeTagBundlesPluginsUpdate,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:bundles:repositories",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesRepositoriesRetrieve,
+					&betaOrganizationClaudeTagBundlesRepositoriesUpdate,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:bundles:credentials",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesCredentialsCreate,
+					&betaOrganizationClaudeTagBundlesCredentialsRetrieve,
+					&betaOrganizationClaudeTagBundlesCredentialsUpdate,
+					&betaOrganizationClaudeTagBundlesCredentialsList,
+					&betaOrganizationClaudeTagBundlesCredentialsDelete,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:bundles:domains",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesDomainsCreate,
+					&betaOrganizationClaudeTagBundlesDomainsRetrieve,
+					&betaOrganizationClaudeTagBundlesDomainsUpdate,
+					&betaOrganizationClaudeTagBundlesDomainsList,
+					&betaOrganizationClaudeTagBundlesDomainsDelete,
+				},
+			},
+			{
+				Name:     "beta:organization:claude-tag:bundles:targets",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaOrganizationClaudeTagBundlesTargetsCreate,
+					&betaOrganizationClaudeTagBundlesTargetsRetrieve,
+					&betaOrganizationClaudeTagBundlesTargetsList,
+					&betaOrganizationClaudeTagBundlesTargetsDelete,
+				},
+			},
+			{
+				Name:     "beta:bedrock:agents",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockAgentsCreate,
+					&betaBedrockAgentsRetrieve,
+					&betaBedrockAgentsUpdate,
+					&betaBedrockAgentsList,
+					&betaBedrockAgentsArchive,
+				},
+			},
+			{
+				Name:     "beta:bedrock:agents:versions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockAgentsVersionsList,
+				},
+			},
+			{
+				Name:     "beta:bedrock:sessions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockSessionsCreate,
+					&betaBedrockSessionsRetrieve,
+					&betaBedrockSessionsUpdate,
+					&betaBedrockSessionsList,
+					&betaBedrockSessionsDelete,
+					&betaBedrockSessionsArchive,
+				},
+			},
+			{
+				Name:     "beta:bedrock:sessions:events",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockSessionsEventsList,
+					&betaBedrockSessionsEventsSend,
+					&betaBedrockSessionsEventsStream,
+				},
+			},
+			{
+				Name:     "beta:bedrock:sessions:threads",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockSessionsThreadsRetrieve,
+					&betaBedrockSessionsThreadsList,
+					&betaBedrockSessionsThreadsArchive,
+				},
+			},
+			{
+				Name:     "beta:bedrock:sessions:threads:events",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockSessionsThreadsEventsList,
+					&betaBedrockSessionsThreadsEventsStream,
+				},
+			},
+			{
+				Name:     "beta:bedrock:memory-stores",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockMemoryStoresCreate,
+					&betaBedrockMemoryStoresRetrieve,
+					&betaBedrockMemoryStoresUpdate,
+					&betaBedrockMemoryStoresList,
+					&betaBedrockMemoryStoresDelete,
+					&betaBedrockMemoryStoresArchive,
+				},
+			},
+			{
+				Name:     "beta:bedrock:memory-stores:memories",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockMemoryStoresMemoriesCreate,
+					&betaBedrockMemoryStoresMemoriesRetrieve,
+					&betaBedrockMemoryStoresMemoriesUpdate,
+					&betaBedrockMemoryStoresMemoriesList,
+					&betaBedrockMemoryStoresMemoriesDelete,
+				},
+			},
+			{
+				Name:     "beta:bedrock:memory-stores:memory-versions",
+				Category: "API RESOURCE",
+				Suggest:  true,
+				Commands: []*cli.Command{
+					&betaBedrockMemoryStoresMemoryVersionsRetrieve,
+					&betaBedrockMemoryStoresMemoryVersionsList,
+					&betaBedrockMemoryStoresMemoryVersionsRedact,
+				},
+			},
+			{
 				Name:            "@manpages",
 				Usage:           "Generate documentation for 'man'",
 				UsageText:       "ant @manpages [-o ant.1] [--gzip]",
@@ -1060,10 +1698,9 @@ func init() {
 						Value:   true,
 					},
 					&cli.BoolFlag{
-						Name:    "text",
-						Aliases: []string{"z"},
-						Usage:   "output uncompressed text files",
-						Value:   false,
+						Name:  "text",
+						Usage: "output uncompressed text files",
+						Value: false,
 					},
 				},
 			},
@@ -1080,17 +1717,16 @@ func init() {
 				Action:          autocomplete.OutputCompletionScript,
 			},
 		},
-		HideHelpCommand: true,
 	}
+	setLipGlossColorProfile()
+	cli.HelpPrinter = printHelp
+	cli.ShowSubcommandHelp = showSubcommandHelp
 }
 
 func generateManpages(ctx context.Context, c *cli.Command) error {
-	manpage, err := docs.ToManWithSection(Command, 1)
-	if err != nil {
-		return err
-	}
+	manpage := renderManpage(Command)
 	dir := c.String("output")
-	err = os.MkdirAll(filepath.Join(dir, "man1"), 0755)
+	err := os.MkdirAll(filepath.Join(dir, "man1"), 0755)
 	if err != nil {
 		// handle error
 	}
@@ -1117,6 +1753,6 @@ func generateManpages(ctx context.Context, c *cli.Command) error {
 			return err
 		}
 	}
-	fmt.Printf("Wrote manpages to %s\n", dir)
+	fmt.Fprintf(c.Writer, "Wrote manpages to %s\n", dir)
 	return nil
 }

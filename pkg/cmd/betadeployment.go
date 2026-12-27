@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
@@ -42,8 +42,13 @@ var betaDeploymentsCreate = requestflag.WithInnerFlags(cli.Command{
 			BodyPath: "name",
 		},
 		&requestflag.Flag[map[string]any]{
+			Name:     "async-tools",
+			Usage:    "Whether the agent can keep working and respond to messages while its tool calls run. Applies to each session created from this deployment. With `enabled`, the request gets a 400 if a model that the agent can use does not support async tools. Defaults to `{\"type\": \"disabled\"}`.",
+			BodyPath: "async_tools",
+		},
+		&requestflag.Flag[map[string]any]{
 			Name:     "budget",
-			Usage:    "A hard spend ceiling. The session stops issuing new model requests once the tracked list cost reaches `max_list_cost`.",
+			Usage:    "Enforced spend ceiling stamped onto each session created from this deployment, copied at session-creation time. Omit to leave sessions uncapped. The deployment agent's model must have a public list price, or the request is rejected; a multiagent roster is re-validated in full when each fire copies the cap, which fails closed the same way.",
 			BodyPath: "budget",
 		},
 		&requestflag.Flag[*string]{
@@ -63,7 +68,7 @@ var betaDeploymentsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "schedule",
-			Usage:    "A recurring schedule. Discriminated union — only cron is supported currently.",
+			Usage:    "Optional recurring cron schedule. When present, the deployment fires automatically. Both expression and timezone are required when schedule is set.",
 			BodyPath: "schedule",
 		},
 		&requestflag.Flag[[]string]{
@@ -128,10 +133,17 @@ var betaDeploymentsCreate = requestflag.WithInnerFlags(cli.Command{
 			InnerField: "rubric",
 		},
 	},
+	"async-tools": {
+		&requestflag.InnerFlag[string]{
+			Name:       "async-tools.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
+		},
+	},
 	"budget": {
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "budget.max-list-cost",
-			Usage:      "A monetary amount in a specific currency.",
+			Usage:      "Maximum list cost the session may accrue. List price is used regardless of any negotiated discount, so the cap fires at or before the actual charge.",
 			InnerField: "max_list_cost",
 		},
 		&requestflag.InnerFlag[string]{
@@ -148,7 +160,7 @@ var betaDeploymentsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "resource.access",
-			Usage:      "Access mode for the mounted store. Defaults to read_write. read_only mounts the store as a read-only filesystem.",
+			Usage:      "Access mode for the mounted store. Defaults to read_write. read_only mounts the store as a read-only filesystem.\n\nAllowed values: \"read_write\", \"read_only\".",
 			InnerField: "access",
 		},
 		&requestflag.InnerFlag[string]{
@@ -250,8 +262,13 @@ var betaDeploymentsUpdate = requestflag.WithInnerFlags(cli.Command{
 			BodyPath: "agent",
 		},
 		&requestflag.Flag[map[string]any]{
+			Name:     "async-tools",
+			Usage:    "Whether the agent in future sessions can keep working and respond to messages while its tool calls run. With `enabled`, the request gets a 400 if a model that the agent can use does not support async tools. Omit to preserve; cannot be null. Applies from the next run.",
+			BodyPath: "async_tools",
+		},
+		&requestflag.Flag[map[string]any]{
 			Name:     "budget",
-			Usage:    "A hard spend ceiling. The session stops issuing new model requests once the tracked list cost reaches `max_list_cost`.",
+			Usage:    "Spend ceiling for future sessions. Full replacement. Omit to preserve; send null to clear (sessions created afterwards are uncapped). The deployment agent's model must have a public list price, or the request is rejected; a multiagent roster is re-validated in full when each fire copies the cap, which fails closed the same way.",
 			BodyPath: "budget",
 		},
 		&requestflag.Flag[*string]{
@@ -279,20 +296,22 @@ var betaDeploymentsUpdate = requestflag.WithInnerFlags(cli.Command{
 			Usage:    "Human-readable name. Must be non-empty. Omit to preserve. Cannot be cleared.",
 			BodyPath: "name",
 		},
-		&requestflag.Flag[any]{
+		&requestflag.Flag[[]map[string]any]{
 			Name:     "resource",
 			Usage:    "Session resources. Full replacement. Omit to preserve; send empty array or null to clear. Maximum 500.",
 			BodyPath: "resources",
+			Nullable: true,
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "schedule",
-			Usage:    "A recurring schedule. Discriminated union — only cron is supported currently.",
+			Usage:    "Cron schedule. Full replacement. Omit to preserve; send null to clear (revert to manual-only).",
 			BodyPath: "schedule",
 		},
-		&requestflag.Flag[any]{
+		&requestflag.Flag[[]string]{
 			Name:     "vault-id",
 			Usage:    "Vault IDs. Full replacement. Omit to preserve; send empty array or null to clear. Maximum 50.",
 			BodyPath: "vault_ids",
+			Nullable: true,
 		},
 		&requestflag.Flag[[]string]{
 			Name:       "beta",
@@ -325,10 +344,17 @@ var betaDeploymentsUpdate = requestflag.WithInnerFlags(cli.Command{
 			InnerField: "version",
 		},
 	},
+	"async-tools": {
+		&requestflag.InnerFlag[string]{
+			Name:       "async-tools.type",
+			Usage:      `Allowed values: "enabled", "disabled".`,
+			InnerField: "type",
+		},
+	},
 	"budget": {
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "budget.max-list-cost",
-			Usage:      "A monetary amount in a specific currency.",
+			Usage:      "Maximum list cost the session may accrue. List price is used regardless of any negotiated discount, so the cap fires at or before the actual charge.",
 			InnerField: "max_list_cost",
 		},
 		&requestflag.InnerFlag[string]{
@@ -365,58 +391,49 @@ var betaDeploymentsUpdate = requestflag.WithInnerFlags(cli.Command{
 	},
 	"resource": {
 		&requestflag.InnerFlag[string]{
-			Name:                  "resource.type",
-			Usage:                 `Allowed values: "github_repository", "file", "memory_store".`,
-			InnerField:            "type",
-			OuterIsArrayOfObjects: true,
+			Name:       "resource.type",
+			Usage:      `Allowed values: "github_repository", "file", "memory_store".`,
+			InnerField: "type",
 		},
 		&requestflag.InnerFlag[*string]{
-			Name:                  "resource.access",
-			Usage:                 "Access mode for the mounted store. Defaults to read_write. read_only mounts the store as a read-only filesystem.",
-			InnerField:            "access",
-			OuterIsArrayOfObjects: true,
+			Name:       "resource.access",
+			Usage:      "Access mode for the mounted store. Defaults to read_write. read_only mounts the store as a read-only filesystem.\n\nAllowed values: \"read_write\", \"read_only\".",
+			InnerField: "access",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "resource.authorization-token",
-			Usage:                 "GitHub authorization token used to clone the repository. Required for private repositories; optional for public ones.",
-			InnerField:            "authorization_token",
-			OuterIsArrayOfObjects: true,
+			Name:       "resource.authorization-token",
+			Usage:      "GitHub authorization token used to clone the repository. Required for private repositories; optional for public ones.",
+			InnerField: "authorization_token",
 		},
 		&requestflag.InnerFlag[map[string]any]{
-			Name:                  "resource.checkout",
-			Usage:                 "Branch or commit to check out. Defaults to the repository's default branch.",
-			InnerField:            "checkout",
-			OuterIsArrayOfObjects: true,
+			Name:       "resource.checkout",
+			Usage:      "Branch or commit to check out. Defaults to the repository's default branch.",
+			InnerField: "checkout",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "resource.file-id",
-			Usage:                 "ID of a previously uploaded file.",
-			InnerField:            "file_id",
-			OuterIsArrayOfObjects: true,
+			Name:       "resource.file-id",
+			Usage:      "ID of a previously uploaded file.",
+			InnerField: "file_id",
 		},
 		&requestflag.InnerFlag[*string]{
-			Name:                  "resource.instructions",
-			Usage:                 "Per-attachment guidance for the agent on how to use this store. Rendered into the memory section of the system prompt. Max 4096 chars.",
-			InnerField:            "instructions",
-			OuterIsArrayOfObjects: true,
+			Name:       "resource.instructions",
+			Usage:      "Per-attachment guidance for the agent on how to use this store. Rendered into the memory section of the system prompt. Max 4096 chars.",
+			InnerField: "instructions",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "resource.memory-store-id",
-			Usage:                 "The memory store ID (memstore_...). Must belong to the caller's organization and workspace.",
-			InnerField:            "memory_store_id",
-			OuterIsArrayOfObjects: true,
+			Name:       "resource.memory-store-id",
+			Usage:      "The memory store ID (memstore_...). Must belong to the caller's organization and workspace.",
+			InnerField: "memory_store_id",
 		},
 		&requestflag.InnerFlag[*string]{
-			Name:                  "resource.mount-path",
-			Usage:                 "Mount path in the container. Defaults to `/workspace/<repo-name>`.",
-			InnerField:            "mount_path",
-			OuterIsArrayOfObjects: true,
+			Name:       "resource.mount-path",
+			Usage:      "Mount path in the container. Defaults to `/workspace/<repo-name>`.",
+			InnerField: "mount_path",
 		},
 		&requestflag.InnerFlag[string]{
-			Name:                  "resource.url",
-			Usage:                 "Github URL of the repository",
-			InnerField:            "url",
-			OuterIsArrayOfObjects: true,
+			Name:       "resource.url",
+			Usage:      "Github URL of the repository",
+			InnerField: "url",
 		},
 	},
 	"schedule": {
@@ -475,7 +492,7 @@ var betaDeploymentsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "status",
-			Usage:     "Lifecycle status of a deployment.",
+			Usage:     "Filter by status: `active` or `paused`. Omit for both. To include archived deployments, use `include_archived` instead; the two cannot be combined.\n\n- `active` - The deployment is active and can run sessions. Archived deployments also report this status; check `archived_at` to distinguish them.\n- `paused` - The deployment is paused. Autonomous triggers are suppressed; manual runs are still permitted.",
 			QueryPath: "status",
 		},
 		&requestflag.Flag[[]string]{

@@ -4,17 +4,17 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/anthropics/anthropic-cli/internal/apiquery"
-	"github.com/anthropics/anthropic-cli/internal/requestflag"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/apiquery"
+	"github.com/anthropics/anthropic-cli/v2/internal/requestflag"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/tidwall/gjson"
 	"github.com/urfave/cli/v3"
 )
 
 var betaVaultsCredentialsCreate = requestflag.WithInnerFlags(cli.Command{
 	Name:    "create",
-	Usage:   "Create Credential",
+	Usage:   "Create a Credential",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -61,17 +61,17 @@ var betaVaultsCredentialsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "auth.token",
-			Usage:      "Static bearer token value.",
+			Usage:      "The static bearer token to send to the MCP server, such as an API key or personal access token.",
 			InnerField: "token",
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "auth.access-token",
-			Usage:      "OAuth access token.",
+			Usage:      "The OAuth access token to send to the MCP server.",
 			InnerField: "access_token",
 		},
 		&requestflag.InnerFlag[any]{
 			Name:       "auth.expires-at",
-			Usage:      "A timestamp in RFC 3339 format",
+			Usage:      "When `access_token` expires, in RFC 3339.\n\nMust be in the future.",
 			InnerField: "expires_at",
 		},
 		&requestflag.InnerFlag[map[string]any]{
@@ -86,11 +86,12 @@ var betaVaultsCredentialsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "auth.networking",
+			Usage:      "Outbound hosts the secret value is substituted on.",
 			InnerField: "networking",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "auth.refresh",
-			Usage:      "OAuth refresh token parameters for creating a credential with refresh support.",
+			Usage:      "Refresh token configuration, if the credential supports token refresh.",
 			InnerField: "refresh",
 		},
 		&requestflag.InnerFlag[string]{
@@ -100,7 +101,7 @@ var betaVaultsCredentialsCreate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[string]{
 			Name:       "auth.secret-value",
-			Usage:      "Secret value. Write-only; never returned in responses.",
+			Usage:      "The secret to substitute into the agent's outbound requests. It's write-only and never returned in responses.",
 			InnerField: "secret_value",
 		},
 	},
@@ -108,7 +109,7 @@ var betaVaultsCredentialsCreate = requestflag.WithInnerFlags(cli.Command{
 
 var betaVaultsCredentialsRetrieve = cli.Command{
 	Name:    "retrieve",
-	Usage:   "Get Credential",
+	Usage:   "Retrieve a Credential",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -140,7 +141,7 @@ var betaVaultsCredentialsRetrieve = cli.Command{
 
 var betaVaultsCredentialsUpdate = requestflag.WithInnerFlags(cli.Command{
 	Name:    "update",
-	Usage:   "Update Credential",
+	Usage:   "Update a Credential",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -158,7 +159,7 @@ var betaVaultsCredentialsUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.Flag[map[string]any]{
 			Name:     "auth",
-			Usage:    "Updated authentication configuration. The `type` is immutable; the variant sent must match the stored credential's type.",
+			Usage:    "New authentication settings for the credential. The `type` must match the credential's current type, which can't be changed.",
 			BodyPath: "auth",
 		},
 		&requestflag.Flag[*string]{
@@ -193,17 +194,17 @@ var betaVaultsCredentialsUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "auth.token",
-			Usage:      "Updated static bearer token value.",
+			Usage:      "The new static bearer token to replace the stored one.",
 			InnerField: "token",
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "auth.access-token",
-			Usage:      "Updated OAuth access token.",
+			Usage:      "The new OAuth access token to replace the stored one.",
 			InnerField: "access_token",
 		},
 		&requestflag.InnerFlag[any]{
 			Name:       "auth.expires-at",
-			Usage:      "A timestamp in RFC 3339 format",
+			Usage:      "When the credential's access token expires, in RFC 3339. Leave it out to keep the stored expiry.\n\nIf you send a new `access_token`, send its `expires_at` too, or the new token keeps the old expiry.\n\nMust be in the future.",
 			InnerField: "expires_at",
 		},
 		&requestflag.InnerFlag[map[string]any]{
@@ -213,16 +214,17 @@ var betaVaultsCredentialsUpdate = requestflag.WithInnerFlags(cli.Command{
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "auth.networking",
+			Usage:      "The new networking scope, which replaces the stored one as a whole.",
 			InnerField: "networking",
 		},
 		&requestflag.InnerFlag[map[string]any]{
 			Name:       "auth.refresh",
-			Usage:      "Parameters for updating OAuth refresh token configuration.",
+			Usage:      "Updated refresh token configuration.",
 			InnerField: "refresh",
 		},
 		&requestflag.InnerFlag[*string]{
 			Name:       "auth.secret-value",
-			Usage:      "Updated secret value.",
+			Usage:      "The new secret value to replace the stored one.",
 			InnerField: "secret_value",
 		},
 	},
@@ -241,7 +243,7 @@ var betaVaultsCredentialsList = cli.Command{
 		},
 		&requestflag.Flag[bool]{
 			Name:      "include-archived",
-			Usage:     "Whether to include archived credentials in the results.",
+			Usage:     "Whether to include archived credentials in the results. Defaults to `false`.",
 			QueryPath: "include_archived",
 		},
 		&requestflag.Flag[int64]{
@@ -251,7 +253,7 @@ var betaVaultsCredentialsList = cli.Command{
 		},
 		&requestflag.Flag[string]{
 			Name:      "page",
-			Usage:     "Opaque pagination token from a previous `list_credentials` response.",
+			Usage:     "The `next_page` value from a previous [List Credentials](https://platform.claude.com/docs/en/api/beta/vaults/credentials/list) response, to get the next page. Leave it out to get the first page.",
 			QueryPath: "page",
 		},
 		&requestflag.Flag[[]string]{
@@ -275,7 +277,7 @@ var betaVaultsCredentialsList = cli.Command{
 
 var betaVaultsCredentialsDelete = cli.Command{
 	Name:    "delete",
-	Usage:   "Delete Credential",
+	Usage:   "Delete a Credential",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -307,7 +309,7 @@ var betaVaultsCredentialsDelete = cli.Command{
 
 var betaVaultsCredentialsArchive = cli.Command{
 	Name:    "archive",
-	Usage:   "Archive Credential",
+	Usage:   "Archive a Credential",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{
@@ -339,7 +341,7 @@ var betaVaultsCredentialsArchive = cli.Command{
 
 var betaVaultsCredentialsMCPOAuthValidate = cli.Command{
 	Name:    "mcp-oauth-validate",
-	Usage:   "Validate Credential",
+	Usage:   "Validate an MCP OAuth Credential",
 	Suggest: true,
 	Flags: []cli.Flag{
 		&requestflag.Flag[string]{

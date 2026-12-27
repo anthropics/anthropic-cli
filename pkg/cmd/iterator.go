@@ -1,6 +1,6 @@
 package cmd
 
-import "github.com/anthropics/anthropic-cli/internal/jsonview"
+import "github.com/anthropics/anthropic-cli/v2/internal/jsonview"
 
 type itemLimitIterator[T any] struct {
 	jsonview.Iterator[T]

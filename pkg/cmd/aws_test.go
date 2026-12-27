@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anthropics/anthropic-cli/internal/declarative/core"
-	"github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/config"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-cli/v2/internal/declarative/core"
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/config"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v3"
@@ -132,6 +132,16 @@ func assertSigV4Request(t *testing.T, req *http.Request, region, workspaceID str
 	assert.Equal(t, "aws-external-anthropic."+region+".api.aws", req.URL.Host)
 	assert.Equal(t, "/v1/models", req.URL.Path)
 	assert.Equal(t, []string{workspaceID}, req.Header.Values("anthropic-workspace-id"))
+	signed := assertSigV4(t, req, region, "aws-external-anthropic")
+	assert.Contains(t, signed, "host")
+	assert.Contains(t, signed, "x-amz-date")
+	assert.Contains(t, signed, "anthropic-workspace-id")
+}
+
+// assertSigV4 checks the request is signed for the service with the fake key
+// and carries no Anthropic credential. It returns the signed headers' names.
+func assertSigV4(t *testing.T, req *http.Request, region, service string) []string {
+	t.Helper()
 	assert.NotEmpty(t, req.Header.Get("X-Amz-Date"))
 	assert.Empty(t, req.Header.Get("x-api-key"))
 
@@ -139,11 +149,8 @@ func assertSigV4Request(t *testing.T, req *http.Request, region, workspaceID str
 	require.NotNil(t, m, "Authorization %q", req.Header.Get("Authorization"))
 	assert.Equal(t, fakeAWSAccessKey, m[1])
 	assert.Equal(t, region, m[2])
-	assert.Equal(t, "aws-external-anthropic", m[3])
-	signed := strings.Split(m[4], ";")
-	assert.Contains(t, signed, "host")
-	assert.Contains(t, signed, "x-amz-date")
-	assert.Contains(t, signed, "anthropic-workspace-id")
+	assert.Equal(t, service, m[3])
+	return strings.Split(m[4], ";")
 }
 
 // TestAWSTier pins when the AWS credential tier is selected and what it
@@ -180,17 +187,17 @@ func TestAWSTier(t *testing.T) {
 		t.Setenv("ANTHROPIC_AWS_API_KEY", fakeAWSAPIKey)
 		req := runAWSLeaf(t, "--aws-region", "us-east-1", "--aws-workspace-id", "wrkspc_01")
 		assert.Equal(t, "aws-external-anthropic.us-east-1.api.aws", req.URL.Host)
-		assert.Equal(t, fakeAWSAPIKey, req.Header.Get("x-api-key"))
+		assert.Equal(t, "Bearer "+fakeAWSAPIKey, req.Header.Get("Authorization"))
 		assert.Equal(t, "wrkspc_01", req.Header.Get("anthropic-workspace-id"))
-		assert.Empty(t, req.Header.Get("Authorization"))
+		assert.Empty(t, req.Header.Get("x-api-key"))
 	})
 
 	t.Run("--aws-api-key-stdin sends the piped key", func(t *testing.T) {
 		setupAWSTest(t)
 		withStdinCredential(t, fakeAWSAPIKey+"\n")
 		req := runAWSLeaf(t, "--aws-api-key-stdin", "--aws-region", "us-east-1", "--aws-workspace-id", "wrkspc_01")
-		assert.Equal(t, fakeAWSAPIKey, req.Header.Get("x-api-key"))
-		assert.Empty(t, req.Header.Get("Authorization"))
+		assert.Equal(t, "Bearer "+fakeAWSAPIKey, req.Header.Get("Authorization"))
+		assert.Empty(t, req.Header.Get("x-api-key"))
 	})
 
 	t.Run("--workspace-id doesn't override the AWS workspace", func(t *testing.T) {
@@ -198,6 +205,15 @@ func TestAWSTier(t *testing.T) {
 		useFakeAWSCredentials(t, "")
 		req := runAWSLeaf(t, "--aws-region", "us-east-1", "--workspace-id", "wrkspc_global", "--aws-workspace-id", "wrkspc_aws")
 		assertSigV4Request(t, req, "us-east-1", "wrkspc_aws")
+	})
+
+	t.Run("ANTHROPIC_CUSTOM_HEADERS is not sent", func(t *testing.T) {
+		setupAWSTest(t)
+		useFakeAWSCredentials(t, "")
+		t.Setenv("ANTHROPIC_CUSTOM_HEADERS", "X-Custom: one\nAuthorization: Bearer from-headers")
+		req := runAWSLeaf(t, "--aws-region", "us-east-1", "--aws-workspace-id", "wrkspc_01")
+		assertSigV4Request(t, req, "us-east-1", "wrkspc_01")
+		assert.Empty(t, req.Header.Get("X-Custom"))
 	})
 
 	t.Run("--aws-base-url replaces the gateway", func(t *testing.T) {
@@ -231,8 +247,8 @@ func TestAWSTier(t *testing.T) {
 		t.Setenv("ANTHROPIC_API_KEY", "fake-first-party-key")
 		req := runAWSLeaf(t, "--workspace-id", "wrkspc_01")
 		assert.Equal(t, "api.anthropic.com", req.URL.Host)
-		assert.Equal(t, "fake-first-party-key", req.Header.Get("x-api-key"))
-		assert.Empty(t, req.Header.Get("Authorization"))
+		assert.Equal(t, "Bearer fake-first-party-key", req.Header.Get("Authorization"))
+		assert.Empty(t, req.Header.Get("x-api-key"))
 	})
 }
 
@@ -288,10 +304,10 @@ func TestAWSPrecedence(t *testing.T) {
 		t.Setenv("ANTHROPIC_API_KEY", "fake-first-party-key")
 		var req *http.Request
 		stderr := captureStderr(t, func() { req = runAWSLeaf(t, awsArgs...) })
-		assert.Equal(t, "fake-first-party-key", req.Header.Get("x-api-key"))
-		assert.Empty(t, req.Header.Get("Authorization"))
+		assert.Equal(t, "Bearer fake-first-party-key", req.Header.Get("Authorization"))
+		assert.Empty(t, req.Header.Get("x-api-key"))
 		assert.Contains(t, stderr, "AWS (--aws-* / ANTHROPIC_AWS_*)")
-		assert.Contains(t, stderr, "using --api-key / ANTHROPIC_API_KEY per precedence")
+		assert.Contains(t, stderr, "using ANTHROPIC_API_KEY per precedence")
 	})
 
 	t.Run("an AWS API key alone is not a second source", func(t *testing.T) {
@@ -378,7 +394,8 @@ func TestAuthStatusAWS(t *testing.T) {
 		t.Setenv("ANTHROPIC_AWS_API_KEY", "fake-aws-api-key-0123456789abcdef")
 		out, err := runStatus(t, "--aws-region", "us-east-1", "--aws-workspace-id", "wrkspc_01")
 		require.NoError(t, err)
-		assert.Regexp(t, `\(active\) \* AWS \(API key, ANTHROPIC_AWS_API_KEY\)`, out)
+		assert.Regexp(t, `\(active\) \* AWS \(API key, ANTHROPIC_AWS_API_KEY\)\s+\(set, 33 chars\)`, out)
+		assert.NotContains(t, out, "fake-aws")
 		assert.NotContains(t, out, "0123456789abcdef")
 	})
 
@@ -404,7 +421,7 @@ func TestAuthStatusAWS(t *testing.T) {
 			return awsTestRoot(nil).Run(context.Background(), []string{"ant", "--aws-region", "us-east-1", "auth", "status"})
 		})
 		require.NoError(t, err)
-		assert.Regexp(t, `\(active\) \* --api-key / ANTHROPIC_API_KEY`, out)
+		assert.Regexp(t, `\(active\) \* ANTHROPIC_API_KEY`, out)
 		assert.Regexp(t, `\n\s+\* AWS\s`, out)
 	})
 }
@@ -447,6 +464,15 @@ func TestAWSInUse(t *testing.T) {
 		inUse, baseURL, _ := probe(t, "--aws-region", "us-east-1")
 		assert.False(t, inUse)
 		assert.Equal(t, defaultBaseURL, baseURL)
+	})
+
+	t.Run("--profile is in use over an API key in the environment", func(t *testing.T) {
+		setupAWSTest(t)
+		writeAWSTestProfile(t)
+		t.Setenv("ANTHROPIC_API_KEY", "fake-first-party-key")
+		_, baseURL, _ := probe(t, "--profile", "p")
+		assert.Equal(t, "https://profile.invalid", baseURL)
+		assert.Equal(t, "profile p", credentials)
 	})
 
 	t.Run("the implicit profile is not in use", func(t *testing.T) {

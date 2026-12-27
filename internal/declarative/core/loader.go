@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/anthropics/anthropic-cli/v2/internal/securefs"
 )
 
 // Loader turns a set of paths into a closed set of Sources: every reference
@@ -93,7 +94,8 @@ func isURL(s string) bool {
 	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://")
 }
 
-func isGlob(s string) bool { return strings.ContainsAny(s, "*?[") }
+// isGlob passes over the volume name, which on Windows can be `\\?\C:`.
+func isGlob(s string) bool { return strings.ContainsAny(s[len(filepath.VolumeName(s)):], "*?[") }
 
 // Add loads the given paths (files, directories or globs) and everything they
 // reference. The context bounds URL fetches.
@@ -125,7 +127,7 @@ func (l *Loader) AddKeys(ctx context.Context, keys []string) error {
 			continue
 		}
 		abs := l.pathForKey(key)
-		if _, err := os.Stat(abs); err != nil {
+		if _, err := isDir(abs); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
@@ -147,12 +149,12 @@ func expandArg(arg string) ([]string, error) {
 		return nil, err
 	}
 	if !isGlob(arg) {
-		if _, err := os.Stat(abs); err != nil {
+		if _, err := isDir(abs); err != nil {
 			return nil, fmt.Errorf("%s: %w", arg, err)
 		}
 		return []string{abs}, nil
 	}
-	matches, err := filepath.Glob(abs)
+	matches, err := glob(abs)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", arg, err)
 	}
@@ -166,14 +168,16 @@ func expandArg(arg string) ([]string, error) {
 // loadPath loads a path the user named: a file, a resource directory, or a
 // directory to walk.
 func (l *Loader) loadPath(ctx context.Context, abs string) error {
-	info, err := os.Stat(abs)
+	dir, err := isDir(abs)
 	if err != nil {
 		return err
 	}
-	if info.IsDir() {
-		if _, ok := l.registry.schema.IsResourceDir(abs); !ok {
-			return l.walkDir(ctx, abs)
+	if dir {
+		// What a link leads to could load twice, under two keys.
+		if _, ok := l.registry.schema.IsResourceDir(abs); !ok && isLink(abs) {
+			return nil
 		}
+		return l.walkDir(ctx, abs)
 	}
 	_, err = l.loadOne(ctx, abs, modeNamed)
 	return err
@@ -245,34 +249,39 @@ var skipDirs = map[string]bool{
 // extension the loader reads, skipping tooling directories and the lockfile.
 // Whether a candidate really is a resource is for the visitor to decide.
 func (l *Loader) walkCandidates(root string, visit func(path string) error) error {
-	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			base := filepath.Base(path)
-			if path != root && (skipDirs[base] || strings.HasPrefix(base, ".")) {
-				return fs.SkipDir
+	if _, ok := l.registry.schema.IsResourceDir(root); ok {
+		// Its own files are its payload, not more resources.
+		return visit(root)
+	}
+	entries, err := list(root)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Path
+		path := filepath.Join(root, name)
+		if entry.Kind == securefs.KindDir {
+			if skipDirs[name] || strings.HasPrefix(name, ".") {
+				continue
 			}
-			if _, ok := l.registry.schema.IsResourceDir(path); ok {
-				if err := visit(path); err != nil {
-					return err
-				}
-				// Its own files are its payload, not more resources.
-				return fs.SkipDir
+			if err := l.walkCandidates(path, visit); err != nil {
+				return err
 			}
-			return nil
+			continue
 		}
-		switch strings.ToLower(filepath.Ext(path)) {
+		switch strings.ToLower(filepath.Ext(name)) {
 		case ".md", ".markdown", ".yml", ".yaml", ".json":
 		default:
-			return nil
+			continue
 		}
-		if l.registry.isLockfileName(filepath.Base(path)) {
-			return nil
+		if l.registry.isLockfileName(name) {
+			continue
 		}
-		return visit(path)
-	})
+		if err := visit(path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Found is a resource Discover noticed on disk.
@@ -287,6 +296,9 @@ type Found struct {
 // hide its neighbours. It is for offering untracked files to the user, who
 // decides; nothing here is added to the loader.
 func (l *Loader) Discover(dir string) ([]Found, error) {
+	if isLink(dir) {
+		return nil, nil
+	}
 	var found []Found
 	err := l.walkCandidates(dir, func(path string) error {
 		key := l.keyFor(l.resourcePath(path))
