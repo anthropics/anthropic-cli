@@ -289,6 +289,30 @@ func TestThreadsPrimaryFatalTearsDownChildren(t *testing.T) {
 	assert.Equal(t, 404, statusOf(last.Err))
 }
 
+func TestPolledThreadFinishesDuringCatchUp(t *testing.T) {
+	api := newFakeAPI(t)
+	api.pageSize = 1
+	api.gate = make(chan struct{})
+	api.threadHistory = map[string][]Event{"sthr_c": {event("c1", "user.message", 1), event("c2", "agent.message", 2)}}
+	c := openThread(context.Background(), FirstParty(api.client, "sesn_1"), "sthr_c", modePoll)
+	defer c.Close()
+
+	// The last page has already been snapshotted when the child finishes.
+	require.Eventually(t, func() bool { return api.count("tlist:sthr_c") == 2 }, 2*time.Second, time.Millisecond)
+	api.mu.Lock()
+	api.threadHistory["sthr_c"] = append(api.threadHistory["sthr_c"], event("c3", "agent.message", 3))
+	api.mu.Unlock()
+	c.finish()
+	close(api.gate)
+
+	select {
+	case <-c.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("polled thread did not stop after its final catch-up")
+	}
+	assert.Equal(t, []string{"c1", "c2", "c3"}, ids(c.Snapshot()))
+}
+
 func TestOnceThreadConnStopsAfterCatchUp(t *testing.T) {
 	api := newFakeAPI(t)
 	c := openThread(context.Background(), FirstParty(api.client, "sesn_1"), "sthr_c", modeOnce)
