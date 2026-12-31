@@ -321,3 +321,38 @@ func TestOnceThreadConnStopsAfterCatchUp(t *testing.T) {
 	_, ok := <-c.Updates()
 	assert.False(t, ok, "a once conn stops after its catch-up")
 }
+
+func TestFinishingStreamDropsOnlyUnfinishedPreviews(t *testing.T) {
+	api := newFakeAPI(t)
+	s := newStream()
+	api.threadStreams = map[string]*stream{"sthr_c": s}
+	c := openThread(context.Background(), FirstParty(api.client, "sesn_1"), "sthr_c", modeStream)
+	defer c.Close()
+	require.True(t, nextUpdate(t, c).Backfilled)
+
+	s.ch <- startFrame("done")
+	s.ch <- startFrame("partial")
+	s.ch <- deltaFrame("partial", "unfinished")
+	require.Equal(t, "done", nextUpdate(t, c).Event.ID)
+	require.Equal(t, "partial", nextUpdate(t, c).Event.ID)
+	require.Equal(t, "unfinished", textOf(nextUpdate(t, c).Event))
+
+	// The thread ends before the stream sends either final event.
+	api.mu.Lock()
+	api.threadHistory = map[string][]Event{"sthr_c": {event("done", "agent.message", 1)}}
+	api.mu.Unlock()
+	c.finish()
+
+	u := nextUpdate(t, c)
+	assert.Equal(t, "done", u.Event.ID)
+	assert.False(t, u.Event.ProcessedAt.IsZero())
+	select {
+	case <-c.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("finished thread did not stop")
+	}
+	assert.Equal(t, []string{"done"}, ids(c.Snapshot()))
+	reset, ok := <-c.Updates()
+	require.True(t, ok, "the viewer needs a reset to remove the unfinished preview")
+	assert.Equal(t, Update{Kind: KindEvent, Reordered: true}, reset)
+}

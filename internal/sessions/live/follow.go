@@ -116,7 +116,14 @@ func (c *Conn) attach() (delivered bool, err error) {
 			flushArmed = false
 			c.flushPreviews()
 		case <-c.finishing:
-			return delivered, c.catchUp()
+			if err := c.catchUp(); err != nil {
+				return delivered, err
+			}
+			// No more frames can replace previews missing from the final history.
+			if c.sweepPreviews() {
+				c.emitReordered()
+			}
+			return delivered, nil
 		case <-c.ctx.Done():
 			return delivered, c.ctx.Err()
 		}
