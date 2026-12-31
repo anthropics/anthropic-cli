@@ -289,6 +289,30 @@ func TestThreadsPrimaryFatalTearsDownChildren(t *testing.T) {
 	assert.Equal(t, 404, statusOf(last.Err))
 }
 
+func TestPolledThreadFinishesDuringCatchUp(t *testing.T) {
+	api := newFakeAPI(t)
+	api.pageSize = 1
+	api.gate = make(chan struct{})
+	api.threadHistory = map[string][]Event{"sthr_c": {event("c1", "user.message", 1), event("c2", "agent.message", 2)}}
+	c := openThread(context.Background(), FirstParty(api.client, "sesn_1"), "sthr_c", modePoll)
+	defer c.Close()
+
+	// The last page has already been snapshotted when the child finishes.
+	require.Eventually(t, func() bool { return api.count("tlist:sthr_c") == 2 }, 2*time.Second, time.Millisecond)
+	api.mu.Lock()
+	api.threadHistory["sthr_c"] = append(api.threadHistory["sthr_c"], event("c3", "agent.message", 3))
+	api.mu.Unlock()
+	c.finish()
+	close(api.gate)
+
+	select {
+	case <-c.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("polled thread did not stop after its final catch-up")
+	}
+	assert.Equal(t, []string{"c1", "c2", "c3"}, ids(c.Snapshot()))
+}
+
 func TestOnceThreadConnStopsAfterCatchUp(t *testing.T) {
 	api := newFakeAPI(t)
 	c := openThread(context.Background(), FirstParty(api.client, "sesn_1"), "sthr_c", modeOnce)
@@ -296,4 +320,39 @@ func TestOnceThreadConnStopsAfterCatchUp(t *testing.T) {
 	assert.Equal(t, Update{Kind: KindConn, Connected: true, Backfilled: true}, nextUpdate(t, c))
 	_, ok := <-c.Updates()
 	assert.False(t, ok, "a once conn stops after its catch-up")
+}
+
+func TestFinishingStreamDropsOnlyUnfinishedPreviews(t *testing.T) {
+	api := newFakeAPI(t)
+	s := newStream()
+	api.threadStreams = map[string]*stream{"sthr_c": s}
+	c := openThread(context.Background(), FirstParty(api.client, "sesn_1"), "sthr_c", modeStream)
+	defer c.Close()
+	require.True(t, nextUpdate(t, c).Backfilled)
+
+	s.ch <- startFrame("done")
+	s.ch <- startFrame("partial")
+	s.ch <- deltaFrame("partial", "unfinished")
+	require.Equal(t, "done", nextUpdate(t, c).Event.ID)
+	require.Equal(t, "partial", nextUpdate(t, c).Event.ID)
+	require.Equal(t, "unfinished", textOf(nextUpdate(t, c).Event))
+
+	// The thread ends before the stream sends either final event.
+	api.mu.Lock()
+	api.threadHistory = map[string][]Event{"sthr_c": {event("done", "agent.message", 1)}}
+	api.mu.Unlock()
+	c.finish()
+
+	u := nextUpdate(t, c)
+	assert.Equal(t, "done", u.Event.ID)
+	assert.False(t, u.Event.ProcessedAt.IsZero())
+	select {
+	case <-c.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("finished thread did not stop")
+	}
+	assert.Equal(t, []string{"done"}, ids(c.Snapshot()))
+	reset, ok := <-c.Updates()
+	require.True(t, ok, "the viewer needs a reset to remove the unfinished preview")
+	assert.Equal(t, Update{Kind: KindEvent, Reordered: true}, reset)
 }

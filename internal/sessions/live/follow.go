@@ -116,7 +116,14 @@ func (c *Conn) attach() (delivered bool, err error) {
 			flushArmed = false
 			c.flushPreviews()
 		case <-c.finishing:
-			return delivered, c.catchUp()
+			if err := c.catchUp(); err != nil {
+				return delivered, err
+			}
+			// No more frames can replace previews missing from the final history.
+			if c.sweepPreviews() {
+				c.emitReordered()
+			}
+			return delivered, nil
 		case <-c.ctx.Done():
 			return delivered, c.ctx.Err()
 		}
@@ -140,6 +147,8 @@ func (c *Conn) isFinishing() bool {
 // every pollInterval. It returns nil only when the source is done for good.
 func (c *Conn) poll() (delivered bool, err error) {
 	for {
+		// A poll already in flight when the thread finishes can miss its last events.
+		final := c.src.once || c.isFinishing()
 		if err := c.catchUp(); err != nil {
 			return delivered, err
 		}
@@ -147,7 +156,7 @@ func (c *Conn) poll() (delivered bool, err error) {
 			c.markConnected()
 			delivered = true
 		}
-		if c.src.once || c.isFinishing() {
+		if final {
 			return true, nil
 		}
 		select {
