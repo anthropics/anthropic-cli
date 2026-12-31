@@ -597,6 +597,7 @@ func handleMessagesCreate(ctx context.Context, cmd *cli.Command) error {
 	transform := cmd.Root().String("transform")
 	if cmd.Bool("stream") {
 		stream := client.Messages.NewStreaming(ctx, params, options...)
+		defer stream.Close()
 		maxItems := int64(-1)
 		if cmd.IsSet("max-items") {
 			maxItems = cmd.Value("max-items").(int64)

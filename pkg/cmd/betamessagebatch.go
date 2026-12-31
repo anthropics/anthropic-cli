@@ -489,6 +489,7 @@ func handleBetaMessagesBatchesResults(ctx context.Context, cmd *cli.Command) err
 		params,
 		options...,
 	)
+	defer stream.Close()
 	maxItems := int64(-1)
 	if cmd.IsSet("max-items") {
 		maxItems = cmd.Value("max-items").(int64)

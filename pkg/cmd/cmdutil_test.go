@@ -1244,3 +1244,51 @@ func captureShowJSONIterator[T any](t *testing.T, iter jsonview.Iterator[T], for
 	_, _ = buf.ReadFrom(r)
 	return buf.String()
 }
+
+func TestMaxItemsClosesStream(t *testing.T) {
+	for _, tc := range []struct {
+		name, contentType, item string
+		args                    []string
+	}{
+		{
+			name:        "messages",
+			contentType: "text/event-stream",
+			item:        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+			args:        []string{"messages", "create", "--stream", "--model", "test", "--max-tokens", "1", "--message", "{role: user, content: hello}"},
+		},
+		{
+			name:        "batch results",
+			contentType: "application/x-jsonl",
+			item:        "{\"custom_id\":\"first\",\"result\":{\"type\":\"expired\"}}\n",
+			args:        []string{"messages:batches", "results", "--message-batch-id", "batch_test"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearCredentialEnv(t)
+			t.Setenv("ANTHROPIC_API_KEY", "test")
+			t.Setenv("OTEL_SDK_DISABLED", "true")
+
+			closed := make(chan struct{})
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", tc.contentType)
+				fmt.Fprint(w, tc.item)
+				w.(http.Flusher).Flush()
+				// Keep the response open past the limit. The client must close it without waiting for EOF.
+				<-r.Context().Done()
+				close(closed)
+			}))
+			defer api.Close()
+			defer api.CloseClientConnections()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			args := append([]string{"ant", "--base-url", api.URL, "--format", "json"}, tc.args...)
+			require.NoError(t, Command.Run(ctx, append(args, "--max-items", "1")))
+			select {
+			case <-closed:
+				require.NoError(t, ctx.Err())
+			case <-time.After(2 * time.Second):
+				t.Fatal("command returned with an open stream")
+			}
+		})
+	}
+}
