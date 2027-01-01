@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/packages/respjson"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/ssestream"
 )
 
@@ -252,7 +253,8 @@ func (c *Conn) applySession(ev Event) bool {
 	case isStatus:
 		c.session.Status = status
 	case ev.Type == "session.updated":
-		if ev.JSON.Title.Valid() {
+		// A null title clears it, while an omitted title leaves it unchanged.
+		if ev.JSON.Title.Valid() || ev.JSON.Title.Raw() == respjson.Null {
 			c.session.Title = ev.Title
 		}
 		if ev.JSON.Agent.Valid() {

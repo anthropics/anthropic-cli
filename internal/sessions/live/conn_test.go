@@ -162,6 +162,36 @@ func TestSessionEventsRefreshSession(t *testing.T) {
 	assert.Equal(t, "New title", c.Session().Title)
 }
 
+func TestSessionTitleClearedDuringDisconnect(t *testing.T) {
+	api := newFakeAPI(t)
+	api.session = `{"id":"sesn_1","title":"First title","updated_at":"2026-08-06T12:00:00Z"}`
+	s := newStream()
+	api.streams <- s
+	api.streams <- newStream()
+	c := openConn(t, api)
+	require.True(t, nextUpdate(t, c).Backfilled)
+
+	s.ch <- `{"id":"up1","type":"session.updated","processed_at":"2026-08-06T12:00:01Z","metadata":{"team":"sdk"}}`
+	require.Equal(t, "up1", nextUpdate(t, c).Event.ID)
+	require.Equal(t, "First title", nextUpdate(t, c).Session.Title, "an omitted title leaves the old one in place")
+
+	var cleared Event
+	require.NoError(t, json.Unmarshal([]byte(`{"id":"up2","type":"session.updated","processed_at":"2026-08-06T12:00:02Z","title":null}`), &cleared))
+	api.mu.Lock()
+	api.history = append(api.history, cleared)
+	api.mu.Unlock()
+	s.end()
+
+	require.ErrorIs(t, nextUpdate(t, c).Err, errStreamEnded)
+	require.Equal(t, "up2", nextUpdate(t, c).Event.ID)
+	u := nextUpdate(t, c)
+	require.Equal(t, KindSession, u.Kind)
+	assert.Empty(t, u.Session.Title)
+	assert.Equal(t, "sdk", u.Session.Metadata["team"])
+	require.True(t, nextUpdate(t, c).Connected)
+	assert.Empty(t, c.Session().Title)
+}
+
 // History older than the session Open fetched must not regress it.
 func TestBackfillDoesNotRegressSession(t *testing.T) {
 	api := newFakeAPI(t, event("st1", "session.status_running", 1))
