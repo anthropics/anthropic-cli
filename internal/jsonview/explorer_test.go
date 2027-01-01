@@ -2,6 +2,7 @@ package jsonview
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -119,6 +120,30 @@ func TestNewTableView_RendersSafeData(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "héllo 世界 👨\u200d👩\u200d👧", view.table.Rows()[0][0])
 	})
+}
+
+type failedPage struct {
+	sliceIterator
+	err error
+}
+
+func (it *failedPage) Err() error { return it.err }
+
+func TestLoadMoreData_ReportsFailureAfterPreload(t *testing.T) {
+	t.Parallel()
+
+	view, err := newTableView("", safeJSON(`[{"id":"first"}]`), false)
+	require.NoError(t, err)
+	failure := errors.New("fetching next page")
+	view.iterator = &failedPage{err: failure}
+	viewer := &JSONViewer{stack: []JSONView{view}}
+
+	_, load := viewer.Update(tea.KeyMsg{Type: tea.KeyDown})
+	require.NotNil(t, load)
+	_, quit := viewer.Update(load())
+	require.NotNil(t, quit)
+	require.IsType(t, tea.QuitMsg{}, quit())
+	require.ErrorIs(t, viewer.loadErr, failure)
 }
 
 func TestLoadMoreData_FindsCellsOfEscapedKeys(t *testing.T) {

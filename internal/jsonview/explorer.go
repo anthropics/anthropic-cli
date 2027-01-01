@@ -282,6 +282,7 @@ type JSONViewer struct {
 	height  int
 	rawMode bool
 	message string
+	loadErr error
 	help    help.Model
 }
 
@@ -349,7 +350,7 @@ func ExploreJSONStream[T any](title string, it Iterator[T]) error {
 		_, msgErr := fmt.Fprintln(termsafe.Stdout, "\n"+viewer.message)
 		err = errors.Join(err, msgErr)
 	}
-	return err
+	return errors.Join(err, viewer.loadErr)
 }
 
 func marshalItemsToJSONArray(items []any) ([]byte, error) {
@@ -391,6 +392,9 @@ func (v *JSONViewer) resize(width, height int) {
 
 func (v *JSONViewer) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case error:
+		v.loadErr = msg
+		return v, tea.Quit
 	case itemLoadedMsg:
 		msg.view.addItem(msg.item, v.rawMode)
 		return v, nil
