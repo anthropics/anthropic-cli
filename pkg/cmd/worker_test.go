@@ -219,6 +219,49 @@ func (s *oneWorkItem) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func TestWorkerPollStopsOnMissingScriptPath(t *testing.T) {
+	clearWorkerEnv(t)
+	item := &oneWorkItem{session: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent) // stop
+	})}
+	var polls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/work/poll") {
+			polls.Add(1)
+		}
+		item.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+
+	script := filepath.Join(t.TempDir(), "missing.exe")
+	err := run(t, workerPollCommandDef(), "poll", "--environment-id", "env_1",
+		"--environment-key", "envkey_1", "--base-url", server.URL, "--on-work", script)
+	assert.Equal(t, int32(1), polls.Load())
+	require.ErrorIs(t, err, errFatalWorker)
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestOnWorkScriptWithoutExecutePermission(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not use the executable bit")
+	}
+	script := filepath.Join(t.TempDir(), "on-work")
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o600))
+
+	err := runOnWorkScript(context.Background(), script, nil, nil)
+	require.ErrorIs(t, err, errFatalWorker)
+	require.ErrorIs(t, err, os.ErrPermission)
+}
+
+func TestOnWorkCancellationIsNotAConfigurationError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := runOnWorkScript(ctx, filepath.Join(t.TempDir(), "missing.exe"), nil, nil)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotErrorIs(t, err, errFatalWorker)
+}
+
 // workerCommands are the two ways to serve a session's tool calls in process.
 var workerCommands = []struct {
 	def     func() *cli.Command

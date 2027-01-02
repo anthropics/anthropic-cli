@@ -24,11 +24,10 @@ func runOnWorkScript(ctx context.Context, script string, env []string, stdin []b
 	c.Cancel = func() error { return c.Process.Signal(syscall.SIGTERM) }
 	c.WaitDelay = 30 * time.Second
 	err := c.Run()
-	// exec.Error means the script could not be started at all (file not
-	// found, not executable) — that's operator configuration, retrying
-	// every claim will just burn through the queue. Fail hard.
+	// A failed PATH lookup gives an exec.Error. An explicit path can fail
+	// later, at process start. Neither is fixed by claiming the next item.
 	var execErr *exec.Error
-	if errors.As(err, &execErr) {
+	if errors.As(err, &execErr) || (c.Process == nil && (errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission))) {
 		return fmt.Errorf("%w: on-work script %q is unrunnable: %w", errFatalWorker, script, err)
 	}
 	return err
